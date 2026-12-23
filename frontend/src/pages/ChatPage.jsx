@@ -4,6 +4,7 @@ import { Check, Copy, FileText, History, Plus, Square, Trash2, Volume2, X } from
 import toast from 'react-hot-toast'
 import clsx from 'clsx'
 import { chatApi, documentsApi, errorMessage } from '../services/api'
+import { withoutSourceTags } from '../services/answerText'
 import AskBox from '../components/AskBox'
 import Markdown from '../components/Markdown'
 import { ConfirmDialog, Loading, LoadError, usePageTitle } from '../components/ui'
@@ -86,17 +87,18 @@ function Message({ msg, writing, docNames, onRetry }) {
       {msg.content}
     </h2>
   )
+  const text = withoutSourceTags(msg.content)
   return (
     <div>
-      {msg.content && <Markdown typing={writing}>{msg.content}</Markdown>}
-      {writing && !msg.content && <p className="text-muted animate-pulse">Looking through your files…</p>}
+      {text && <Markdown typing={writing}>{text}</Markdown>}
+      {writing && !text && <p className="text-muted animate-pulse">Looking through your files…</p>}
       {msg.error && (
         <div role="alert" className="notice mt-3 flex flex-wrap items-center justify-between gap-3">
           <span>{msg.error}</span>
           <button onClick={() => onRetry(msg)} className="btn-secondary text-ink">Try again</button>
         </div>
       )}
-      {!writing && !msg.error && <AnswerTools text={msg.content} />}
+      {!writing && !msg.error && <AnswerTools text={text} />}
       {!writing && !msg.error && msg.sources?.length > 0 && <Sources sources={msg.sources} docNames={docNames} />}
     </div>
   )
