@@ -38,9 +38,6 @@ class Settings(BaseSettings):
         "https://neurovault-frontend.onrender.com",
     ]
 
-    # Embedding model cache; empty uses the Hugging Face default
-    HF_HOME: str = ""
-
 
 settings = Settings()
 

@@ -52,7 +52,7 @@ Text extraction (PDF/DOCX/TXT)
         ↓
 Smart chunking (recursive, overlapping)
         ↓
-Vector embeddings (SentenceTransformers)
+Vector embeddings (MiniLM, run locally)
         ↓
 Store in Pinecone vector database
         ↓
@@ -87,7 +87,7 @@ Streamed answer with source citations
 
 ### AI & Data
 - Groq-hosted LLM (GPT-OSS 120B by default)
-- SentenceTransformers all-MiniLM-L6-v2 (embeddings)
+- all-MiniLM-L6-v2 through fastembed (embeddings)
 - Pinecone (vector database)
 - LangChain text splitters (chunking)
 - pdfplumber + python-docx (extraction)
@@ -207,6 +207,12 @@ docker compose up --build
 ```
 
 The app is then at http://localhost:5173 and the API at http://localhost:8000.
+
+### Render
+
+`render.yaml` sets up the database, API and website on Render's free plans. Enter `GROQ_API_KEY` and `PINECONE_API_KEY` when asked. If Render gives you different addresses, update `ALLOWED_ORIGINS` and `VITE_API_URL` to match.
+
+Free plan limits: the API sleeps when idle, uploaded files are lost when it restarts (search and chat keep working), and the free database expires after 30 days.
 
 ### Before you deploy
 

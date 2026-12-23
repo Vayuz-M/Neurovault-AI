@@ -41,7 +41,6 @@ jobs:
       - name: Install dependencies
         run: |
           cd backend
-          pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements-dev.txt
 
       - name: Run tests

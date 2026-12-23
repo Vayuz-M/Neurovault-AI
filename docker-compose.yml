@@ -27,7 +27,6 @@ services:
       - "8000:8000"
     volumes:
       - uploads_data:/app/uploads
-      - hf_cache:/app/hf_cache
     depends_on:
       db:
         condition: service_healthy
@@ -46,4 +45,3 @@ services:
 volumes:
   postgres_data:
   uploads_data:
-  hf_cache:
