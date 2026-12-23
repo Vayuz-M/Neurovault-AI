@@ -4,6 +4,9 @@ RAG pipeline using Groq LLM + streaming.
 from typing import List, Dict, AsyncIterator
 from config import settings
 
+# Longer documents are summarized from their first part only
+MAX_SUMMARY_CHARS = 12000
+
 SYSTEM_PROMPT = """You are NeuroVault AI, an intelligent document assistant.
 Answer questions strictly based on the provided context from the user's documents.
 If the answer cannot be found in the context, say so clearly.
@@ -73,7 +76,7 @@ async def stream_answer(question: str, chunks: List[Dict], history: List[Dict] =
 
 
 async def summarize_document(text: str) -> str:
-    truncated = text[:12000]
+    truncated = text[:MAX_SUMMARY_CHARS]
     client = _get_client()
     response = await client.chat.completions.create(
         **_model_args(),
@@ -88,7 +91,7 @@ async def summarize_document(text: str) -> str:
 
 
 async def extract_key_insights(text: str) -> str:
-    truncated = text[:12000]
+    truncated = text[:MAX_SUMMARY_CHARS]
     client = _get_client()
     response = await client.chat.completions.create(
         **_model_args(),

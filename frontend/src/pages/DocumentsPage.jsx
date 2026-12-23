@@ -27,7 +27,7 @@ function FileRow({ doc, onDeleted }) {
     setBusy(key)
     try {
       const data = await run(doc.id)
-      setResults(r => ({ ...r, [key]: data[key] }))
+      setResults(r => ({ ...r, [key]: { text: data[key], partial: data.partial } }))
       setOpen(key)
     } catch (err) {
       toast.error(errorMessage(err, 'That didn’t work. Please try again.'))
@@ -86,7 +86,10 @@ function FileRow({ doc, onDeleted }) {
         </div>
       )}
 
-      {open && <div className="mt-3 pt-4 border-t sm:ml-9"><Markdown>{results[open]}</Markdown></div>}
+      {open && <div className="mt-3 pt-4 border-t sm:ml-9">
+          {results[open].partial && <p className="mb-3 text-muted">This is a long file, so this covers only the first part.</p>}
+          <Markdown>{results[open].text}</Markdown>
+        </div>}
 
       {confirming && (
         <ConfirmDialog title={`Delete ${doc.original_name}?`} confirmLabel="Delete file"

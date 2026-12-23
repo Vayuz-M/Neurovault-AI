@@ -4,6 +4,7 @@ Authentication utilities: JWT tokens + bcrypt password hashing
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from jose import JWTError, jwt
+import hashlib
 from passlib.context import CryptContext
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -24,6 +25,15 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain: str, hashed: str) -> bool:
     return pwd_context.verify(plain, hashed)
+
+
+def _password_mark(user: User) -> str:
+    return hashlib.sha256(user.hashed_password.encode()).hexdigest()[:16]
+
+
+def create_user_token(user: User) -> str:
+    """A token that stops working once the user's password changes."""
+    return create_access_token({"sub": str(user.id), "pwd": _password_mark(user)})
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
@@ -55,5 +65,8 @@ async def get_current_user(
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
+        raise credentials_exception
+    # Tokens issued before this check existed carry no mark and simply expire
+    if payload.get("pwd", _password_mark(user)) != _password_mark(user):
         raise credentials_exception
     return user

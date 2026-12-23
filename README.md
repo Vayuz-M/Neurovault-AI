@@ -189,6 +189,8 @@ Key endpoints:
 |---|---|---|
 | POST | /auth/register | Create account |
 | POST | /auth/login | Get JWT token |
+| POST | /auth/password | Change password, sign out other devices |
+| POST | /auth/delete-account | Delete the account and all its data |
 | POST | /documents/upload | Upload document |
 | GET | /documents/ | List documents |
 | POST | /chat/message | Send message (streaming) |
@@ -211,7 +213,7 @@ The app is then at http://localhost:5173 and the API at http://localhost:8000.
 
 `render.yaml` sets up the database, API and website on Render's free plans. Enter `GROQ_API_KEY` and `PINECONE_API_KEY` when asked. If Render gives you different addresses, update `ALLOWED_ORIGINS` and `VITE_API_URL` to match.
 
-Free plan limits: the API sleeps when idle, uploaded files are lost when it restarts (search and chat keep working), and the free database expires after 30 days.
+Free plan limits: the API sleeps when idle, uploaded files are lost when it restarts (search, chat and summaries keep working), and the free database expires after 30 days.
 
 ### Before you deploy
 

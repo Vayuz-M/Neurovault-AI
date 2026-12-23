@@ -48,6 +48,17 @@ export function AuthProvider({ children }) {
     return data
   }
 
+  const updateName = async fullName => {
+    await authApi.updateName(fullName)
+    setUser(u => ({ ...u, full_name: fullName }))
+  }
+
+  const changePassword = async (current, next) => {
+    const data = await authApi.changePassword(current, next)
+    localStorage.setItem('nv_token', data.access_token)
+    setToken(data.access_token)
+  }
+
   const logout = () => {
     localStorage.removeItem('nv_token')
     setToken(null)
@@ -55,7 +66,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, unreachable, retry, login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, unreachable, retry, login, register, updateName, changePassword, logout }}>
       {children}
     </AuthContext.Provider>
   )
