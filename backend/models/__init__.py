@@ -50,6 +50,14 @@ class Document(Base):
     user: Mapped["User"] = relationship("User", back_populates="documents")
 
 
+class DocumentText(Base):
+    """Extracted text, so summaries keep working after the uploaded file is gone."""
+    __tablename__ = "document_texts"
+
+    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
 

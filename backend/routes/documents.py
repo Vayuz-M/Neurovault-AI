@@ -11,7 +11,7 @@ from sqlalchemy import select
 from loguru import logger
 
 from database import DbSession
-from models import Document, UsageLog
+from models import Document, DocumentText, UsageLog
 from utils.auth import get_current_user
 from models import User
 from config import settings
@@ -19,7 +19,7 @@ from services.extractor import extract_text
 from services.chunker import chunk_text
 from services.embeddings import get_embeddings
 from services.vector_store import upsert_chunks, delete_document_vectors
-from services.rag import summarize_document, extract_key_insights
+from services.rag import summarize_document, extract_key_insights, MAX_SUMMARY_CHARS
 from middleware.rate_limit import limiter
 
 router = APIRouter()
@@ -51,6 +51,7 @@ async def process_document(document_id: str, file_path: str, file_type: str, use
 
             # 1. Extract text
             text, page_count = await asyncio.to_thread(extract_text, file_path, file_type)
+            text = text.replace("\x00", "")  # PostgreSQL cannot store NUL
             if not text.strip():
                 raise ValueError("No text could be extracted from document")
 
@@ -65,6 +66,7 @@ async def process_document(document_id: str, file_path: str, file_type: str, use
             await upsert_chunks(document_id, user_id, chunks, embeddings)
 
             # 5. Update document record
+            db.add(DocumentText(document_id=doc.id, text=text))
             doc.status = "ready"
             doc.page_count = page_count
             doc.chunk_count = len(chunks)
@@ -109,9 +111,13 @@ def _stored_file(doc: Document) -> Path:
     return path
 
 
-async def _read_document(doc: Document) -> str:
+async def _read_document(doc: Document, db: AsyncSession) -> str:
     if doc.status != "ready":
         raise HTTPException(400, "Document is not ready yet")
+    saved = await db.get(DocumentText, doc.id)
+    if saved:
+        return saved.text
+    # Added before texts were saved: fall back to the uploaded file
     text, _ = await asyncio.to_thread(extract_text, str(_stored_file(doc)), doc.file_type)
     return text
 
@@ -268,8 +274,8 @@ async def summarize(
 ):
     """Generate an AI summary of the document."""
     doc = await _get_owned_document(doc_id, db, current_user)
-    summary = await summarize_document(await _read_document(doc))
-    return {"summary": summary}
+    text = await _read_document(doc, db)
+    return {"summary": await summarize_document(text), "partial": len(text) > MAX_SUMMARY_CHARS}
 
 
 @router.post("/{doc_id}/insights")
@@ -282,5 +288,5 @@ async def insights(
 ):
     """Extract key insights from the document."""
     doc = await _get_owned_document(doc_id, db, current_user)
-    key_insights = await extract_key_insights(await _read_document(doc))
-    return {"insights": key_insights}
+    text = await _read_document(doc, db)
+    return {"insights": await extract_key_insights(text), "partial": len(text) > MAX_SUMMARY_CHARS}

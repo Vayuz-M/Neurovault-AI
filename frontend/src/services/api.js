@@ -45,6 +45,14 @@ export const authApi = {
     const { data } = await api.post('/auth/register', { email, full_name: fullName, password })
     return data
   },
+  updateName: async fullName => api.put('/auth/me', { full_name: fullName }),
+  changePassword: async (current, next) => {
+    const { data } = await api.post('/auth/password', { current_password: current, new_password: next })
+    return data
+  },
+  deleteAccount: async password => api.post('/auth/delete-account', { password }),
+  // Starts a sleeping server while the visitor is still typing
+  wake: () => api.get('/health').catch(() => {}),
   me: async () => {
     const { data } = await api.get('/auth/me')
     return data

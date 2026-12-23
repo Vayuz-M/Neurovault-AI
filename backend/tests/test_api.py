@@ -139,13 +139,60 @@ def test_document_lifecycle(client, auth, fakes):
     doc = client.get("/documents/", headers=auth).json()[0]
     assert doc["status"] == "ready" and doc["chunk_count"] == len(fakes.index.vectors) > 0
     assert client.get("/search/?q=stores", headers=auth).json()["total"] > 0
-    assert client.post(f"/documents/{doc_id}/summarize", headers=auth).json() == {"summary": "A summary"}
-    assert client.post(f"/documents/{doc_id}/insights", headers=auth).json() == {"insights": "A summary"}
+    assert client.post(f"/documents/{doc_id}/summarize", headers=auth).json() == {"summary": "A summary", "partial": False}
+    assert client.post(f"/documents/{doc_id}/insights", headers=auth).json() == {"insights": "A summary", "partial": False}
     assert client.get(f"/documents/{doc_id}/file", headers=auth).content == TEXT
 
     assert client.delete(f"/documents/{doc_id}", headers=auth).status_code == 204
     assert fakes.index.vectors == {}
     assert client.get("/search/?q=stores", headers=auth).json() == {"results": [], "query": "stores", "total": 0}
+
+
+def test_summary_survives_losing_the_uploaded_file(client, auth):
+    doc_id = upload(client, auth, b"Long text. " * 2000)
+    for path in Path(os.environ["UPLOAD_DIR"]).iterdir():
+        path.unlink()
+    res = client.post(f"/documents/{doc_id}/summarize", headers=auth)
+    assert res.json() == {"summary": "A summary", "partial": True}
+
+
+def test_email_ignores_case(client):
+    name = f"Mixed.{uuid.uuid4()}"
+    body = {"email": f"{name}@Example.com", "full_name": "Ann", "password": "testpass123"}
+    assert client.post("/auth/register", json=body).status_code == 201
+    assert client.post("/auth/register", json={**body, "email": f"{name.lower()}@example.com"}).status_code == 400
+    assert client.post("/auth/login", data={"username": f"{name.upper()}@example.com", "password": "testpass123"}).status_code == 200
+
+
+def test_change_password_signs_out_other_devices(client, auth):
+    change = lambda old: client.post("/auth/password", headers=auth, json={"current_password": old, "new_password": "newpass456"})
+    assert change("wrong").status_code == 400
+    token = change("testpass123").json()["access_token"]
+    assert client.get("/auth/me", headers=auth).status_code == 401
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_delete_account_removes_everything(client, auth, fakes):
+    upload(client, auth)
+    ask(client, auth)
+    other = new_user(client)
+    upload(client, other)
+    kept = client.get("/auth/me", headers=other).json()["id"]
+    delete = lambda pw: client.post("/auth/delete-account", headers=auth, json={"password": pw})
+    assert delete("wrong").status_code == 400
+    assert delete("testpass123").status_code == 204
+    assert client.get("/auth/me", headers=auth).status_code == 401
+    assert {v["user_id"] for v in fakes.index.vectors.values()} == {kept}
+    assert len(client.get("/documents/", headers=other).json()) == 1
+
+
+def test_account_is_kept_if_vectors_cannot_be_deleted(client, auth, fakes, monkeypatch):
+    upload(client, auth)
+    def boom(ids):
+        raise RuntimeError("down")
+    monkeypatch.setattr(fakes.index, "delete", boom)
+    assert client.post("/auth/delete-account", headers=auth, json={"password": "testpass123"}).status_code == 503
+    assert len(client.get("/documents/", headers=auth).json()) == 1
 
 
 def test_documents_are_private(client, auth):

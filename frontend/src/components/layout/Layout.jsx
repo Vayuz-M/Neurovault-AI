@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, NavLink, Link, useNavigate } from 'react-router-dom'
-import { Home, MessageSquare, FileText, Search, Sun, Moon, LogOut } from 'lucide-react'
+import { Home, MessageSquare, FileText, Search, Sun, Moon, LogOut, UserRound } from 'lucide-react'
 import clsx from 'clsx'
 import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
@@ -42,6 +42,9 @@ function AccountMenu() {
             <p className="font-bold truncate">{user?.full_name}</p>
             <p className="text-sm text-muted truncate">{user?.email}</p>
           </div>
+          <Link to="/account" onClick={() => setOpen(false)} className={item}>
+            <UserRound className="w-5 h-5" /> Your account
+          </Link>
           <button onClick={toggle} className={item}>
             {dark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
             {dark ? 'Use light colors' : 'Use dark colors'}

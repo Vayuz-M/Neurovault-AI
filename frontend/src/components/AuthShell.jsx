@@ -1,8 +1,11 @@
+import { useEffect } from 'react'
+import { authApi } from '../services/api'
 import { Logo } from './ui'
 
 // Sign-in and sign-up share this frame. The picture shows what the app does:
 // a question, and the line in the document that answers it.
 export default function AuthShell({ title, intro, children }) {
+  useEffect(() => { authApi.wake() }, [])
   return (
     <div className="min-h-dvh grid lg:grid-cols-2">
       <main className="flex flex-col px-5 sm:px-10 py-6 bg-card">

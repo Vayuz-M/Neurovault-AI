@@ -13,6 +13,7 @@ import { Loading, LoadError } from './components/ui'
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage'))
+const AccountPage = lazy(() => import('./pages/AccountPage'))
 const SearchPage = lazy(() => import('./pages/SearchPage'))
 
 function PrivateRoute({ children }) {
@@ -53,6 +54,7 @@ export default function App() {
               <Route path="/chat"      element={<ChatPage />} />
               <Route path="/chat/:sessionId" element={<ChatPage />} />
               <Route path="/documents" element={<DocumentsPage />} />
+              <Route path="/account"   element={<AccountPage />} />
               <Route path="/search"    element={<SearchPage />} />
             </Route>
 
