@@ -1,150 +1,84 @@
 import { useState } from 'react'
+import { FileText } from 'lucide-react'
 import { searchApi, errorMessage } from '../services/api'
-import { Search, FileText, Loader2, AlertCircle } from 'lucide-react'
-import clsx from 'clsx'
+import { Loading, usePageTitle } from '../components/ui'
 
-function highlightText(text, query) {
-  if (!query) return text
-  const regex = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi')
-  const parts = text.split(regex)
-  return parts.map((part, i) =>
-    i % 2 === 1 ? <mark key={i} className="bg-yellow-200 dark:bg-yellow-800 rounded px-0.5">{part}</mark> : part
-  )
-}
+const COMMON = new Set(['about', 'does', 'from', 'have', 'that', 'the', 'their', 'there', 'this', 'what', 'when', 'where', 'which', 'with', 'your', 'and', 'are', 'for', 'how', 'who', 'why'])
 
-const TYPE_COLOR = {
-  pdf:  'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
-  docx: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
-  txt:  'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400',
+// Search matches meaning, so mark the words the passage happens to share
+function highlight(text, query) {
+  const words = (query.match(/[\p{L}\p{N}]{3,}/gu) || []).filter(w => !COMMON.has(w.toLowerCase()))
+  if (!words.length) return text
+  return text.split(new RegExp(`(${words.join('|')})`, 'giu'))
+    .map((part, i) => i % 2 ? <mark key={i}>{part}</mark> : part)
 }
 
 export default function SearchPage() {
+  usePageTitle('Search')
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState(null)
+  const [fileType, setFileType] = useState('')
+  const [found, setFound] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [fileType, setFileType] = useState('')
 
-  const doSearch = async (e) => {
-    e?.preventDefault()
+  const doSearch = async e => {
+    e.preventDefault()
     if (!query.trim()) return
     setLoading(true)
     setError('')
     try {
-      const data = await searchApi.search(query.trim(), 10, fileType || null)
-      setResults(data)
+      setFound(await searchApi.search(query.trim(), 10, fileType || null))
     } catch (err) {
-      setError(errorMessage(err, 'Search failed'))
+      setError(errorMessage(err, 'The search didn’t work. Please try again.'))
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="p-6 md:p-8 max-w-4xl mx-auto space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-2xl font-bold">Semantic Search</h1>
-        <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-          Search across all your documents using natural language
-        </p>
-      </div>
+    <div className="page">
+      <h1>Search your files</h1>
+      <p className="mt-2 mb-6 text-muted">
+        Find the passage itself. Describe what you’re looking for; the exact words don’t have to match.
+      </p>
 
-      {/* Search bar */}
-      <form onSubmit={doSearch} className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
-            type="text"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="e.g. What are the main conclusions about climate change?"
-            className="input pl-9 py-3"
-          />
+      <form onSubmit={doSearch} role="search" className="flex flex-col sm:flex-row gap-3">
+        <input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label="What to look for"
+          placeholder="For example: when can I cancel" className="field flex-1" />
+        <div className="flex gap-3">
+          <select value={fileType} onChange={e => setFileType(e.target.value)} aria-label="File type" className="field flex-1 sm:w-36">
+            <option value="">All files</option>
+            <option value="pdf">PDF</option>
+            <option value="docx">Word</option>
+            <option value="txt">Text</option>
+          </select>
+          <button type="submit" disabled={loading || !query.trim()} className="btn-primary min-h-12 px-6">Search</button>
         </div>
-        <select
-          value={fileType}
-          onChange={e => setFileType(e.target.value)}
-          className="input w-28"
-        >
-          <option value="">All types</option>
-          <option value="pdf">PDF</option>
-          <option value="docx">DOCX</option>
-          <option value="txt">TXT</option>
-        </select>
-        <button type="submit" disabled={loading || !query.trim()} className="btn-primary px-5">
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Search'}
-        </button>
       </form>
 
-      {/* Error */}
-      {error && (
-        <div className="flex items-center gap-2 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          {error}
-        </div>
-      )}
-
-      {/* Results */}
-      {results && (
-        <div className="space-y-4">
-          <p className="text-xs text-slate-500">
-            {results.total} result{results.total !== 1 ? 's' : ''} for &ldquo;{results.query}&rdquo;
-          </p>
-
-          {results.results.length === 0 && (
-            <div className="text-center py-16 text-slate-400">
-              <Search className="w-12 h-12 mx-auto mb-3 opacity-20" />
-              <p className="font-medium">No results found</p>
-              <p className="text-sm">Try different keywords or upload more documents</p>
-            </div>
-          )}
-
-          {results.results.map((r, i) => (
-            <div key={i} className="card p-4 hover:shadow-md transition-shadow">
-              <div className="flex items-start justify-between gap-3 mb-2">
-                <div className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-slate-400 flex-shrink-0" />
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300 truncate">
-                    {r.document_name}
-                  </span>
-                  <span className={clsx('text-xs px-2 py-0.5 rounded-full font-medium uppercase', TYPE_COLOR[r.file_type])}>
-                    {r.file_type}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <div
-                    className="h-1.5 w-16 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"
-                    title={`Relevance: ${Math.round(r.score * 100)}%`}
-                  >
-                    <div
-                      className="h-full bg-brand-500 rounded-full"
-                      style={{ width: `${Math.min(r.score * 100, 100)}%` }}
-                    />
-                  </div>
-                  <span className="text-xs text-slate-500">{Math.round(r.score * 100)}%</span>
-                </div>
-              </div>
-
-              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-4">
-                {highlightText(r.text, query)}
-              </p>
-
-              {r.chunk_index !== undefined && (
-                <p className="text-xs text-slate-400 mt-2">Chunk #{r.chunk_index + 1}</p>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Empty state before search */}
-      {!results && !loading && (
-        <div className="text-center py-16 text-slate-400">
-          <Search className="w-14 h-14 mx-auto mb-3 opacity-20" />
-          <p className="font-medium text-slate-500 dark:text-slate-400">Enter a query to search your documents</p>
-          <p className="text-sm mt-1">Uses semantic similarity – no exact keywords needed</p>
-        </div>
-      )}
+      <div className="mt-8">
+        {error && <p role="alert" className="notice">{error}</p>}
+        {loading && <Loading label="Searching…" />}
+        {!loading && !error && found && (
+          <>
+            <p role="status" className="mb-3 text-muted">
+              {found.total === 0 ? `Nothing found for “${found.query}”. Try describing it another way, or add more files.`
+                : `${found.total} ${found.total === 1 ? 'passage' : 'passages'} for “${found.query}”, closest first`}
+            </p>
+            <ul className="space-y-3">
+              {found.results.map((r, i) => (
+                <li key={i} className="panel p-5">
+                  <p className="flex items-start gap-2 font-bold">
+                    <FileText className="w-5 h-5 mt-0.5 text-main flex-shrink-0" />
+                    <span className="min-w-0 break-words">{r.document_name}</span>
+                  </p>
+                  <p className="mt-2 max-w-[68ch] break-words leading-relaxed">{highlight(r.text, found.query)}</p>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
     </div>
   )
 }

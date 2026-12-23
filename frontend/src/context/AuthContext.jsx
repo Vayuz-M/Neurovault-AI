@@ -7,21 +7,30 @@ export function AuthProvider({ children }) {
   const [user, setUser]   = useState(null)
   const [token, setToken] = useState(() => localStorage.getItem('nv_token'))
   const [loading, setLoading] = useState(true)
+  const [unreachable, setUnreachable] = useState(false)
 
   const fetchMe = useCallback(async () => {
     if (!token) { setLoading(false); return }
     try {
       const me = await authApi.me()
       setUser(me)
-    } catch {
-      localStorage.removeItem('nv_token')
-      setToken(null)
+      setUnreachable(false)
+    } catch (err) {
+      // Only a rejected token ends the session. A sleeping server must not.
+      if (err.response?.status === 401) {
+        localStorage.removeItem('nv_token')
+        setToken(null)
+      } else {
+        setUnreachable(true)
+      }
     } finally {
       setLoading(false)
     }
   }, [token])
 
   useEffect(() => { fetchMe() }, [fetchMe])
+
+  const retry = () => { setLoading(true); fetchMe() }
 
   const login = async (email, password) => {
     const data = await authApi.login(email, password)
@@ -46,7 +55,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, unreachable, retry, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   )

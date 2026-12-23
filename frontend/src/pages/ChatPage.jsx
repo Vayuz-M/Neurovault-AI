@@ -1,189 +1,227 @@
-import { useEffect, useState, useRef, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { chatApi, documentsApi, errorMessage } from '../services/api'
-import {
-  Send, Plus, Trash2, Mic, MicOff, Volume2, VolumeX,
-  Loader2, MessageSquare, FileText, ChevronDown, ChevronRight,
-  Bot, User, Copy, Check
-} from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Check, Copy, FileText, History, Plus, Square, Trash2, Volume2, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import clsx from 'clsx'
+import { chatApi, documentsApi, errorMessage } from '../services/api'
+import AskBox from '../components/AskBox'
+import Markdown from '../components/Markdown'
+import { ConfirmDialog, Loading, LoadError, usePageTitle } from '../components/ui'
 
-// ── Markdown renderer ─────────────────────────────────────────────────────────
-function MsgContent({ content, streaming }) {
+const STARTERS = ['Summarize my files', 'What are the main points?', 'What dates or deadlines are mentioned?']
+
+// ── Where an answer came from ─────────────────────────────────────────────────
+function Sources({ sources, docNames }) {
+  const [open, setOpen] = useState(null)
+  const files = [...new Set(sources.map(s => s.document_id))]
   return (
-    <div className={clsx('prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed', streaming && 'cursor-blink')}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+    <div className="mt-4">
+      <p className="text-sm text-muted mb-2">Passages used. Pick a file to read them.</p>
+      <div className="flex flex-wrap gap-2">
+        {files.map(id => (
+          <button key={id} onClick={() => setOpen(o => o === id ? null : id)} aria-expanded={open === id}
+            className={clsx('btn max-w-full px-3 border border-edge', open === id ? 'bg-mark text-on-mark' : 'bg-card hover:bg-soft')}>
+            <FileText className="w-4 h-4 flex-shrink-0" />
+            <span className="truncate">{docNames[id] || 'Deleted file'}</span>
+          </button>
+        ))}
+      </div>
+      {open && (
+        <div className="mt-3 panel p-5 space-y-4 max-h-80 overflow-y-auto">
+          {sources.filter(s => s.document_id === open).map((s, i) => (
+            <p key={i} className="leading-loose break-words"><span className="marker">{s.text}</span></p>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
 
-// ── Source chip ───────────────────────────────────────────────────────────────
-function SourceChip({ source, docName }) {
-  return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400 text-xs border border-brand-200 dark:border-brand-800">
-      <FileText className="w-2.5 h-2.5" />
-      {docName || source.document_id?.slice(0, 8) + '…'} · {Math.round(source.score * 100)}%
-    </span>
-  )
-}
-
-// ── Message bubble ────────────────────────────────────────────────────────────
-function Message({ msg, streaming, docNames }) {
-  const isUser = msg.role === 'user'
+function AnswerTools({ text }) {
   const [copied, setCopied] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
 
-  const copy = () => {
-    navigator.clipboard.writeText(msg.content)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+  useEffect(() => () => window.speechSynthesis?.cancel(), [])
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch { toast.error('Your browser didn’t allow copying.') }
+  }
+
+  const listen = () => {
+    window.speechSynthesis.cancel()
+    if (speaking) { setSpeaking(false); return }
+    // Sentence by sentence, because some browsers cut long speech short
+    const plain = text.replace(/[*_#`>|]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    const parts = plain.split(/(?<=[.!?])\s+|\n+/).filter(p => p.trim())
+    parts.forEach((part, i) => {
+      const u = new SpeechSynthesisUtterance(part)
+      if (i === parts.length - 1) u.onend = () => setSpeaking(false)
+      u.onerror = () => setSpeaking(false)
+      window.speechSynthesis.speak(u)
+    })
+    setSpeaking(parts.length > 0)
   }
 
   return (
-    <div className={clsx('flex gap-3 group animate-slide-up', isUser && 'flex-row-reverse')}>
-      {/* Avatar */}
-      <div className={clsx('w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5',
-        isUser ? 'bg-brand-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300')}>
-        {isUser ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
-      </div>
-
-      <div className={clsx('flex flex-col gap-1 max-w-[80%]', isUser && 'items-end')}>
-        <div className={clsx('px-4 py-3 rounded-2xl text-sm',
-          isUser
-            ? 'bg-brand-600 text-white rounded-tr-sm'
-            : 'bg-white dark:bg-slate-800 border rounded-tl-sm shadow-sm'
-        )}>
-          {isUser
-            ? <p className="whitespace-pre-wrap">{msg.content}</p>
-            : <MsgContent content={msg.content} streaming={streaming} />
-          }
-        </div>
-
-        {/* Sources */}
-        {!isUser && msg.sources?.length > 0 && (
-          <div className="flex flex-wrap gap-1 px-1">
-            {msg.sources.map((s, i) => (
-              <SourceChip key={i} source={s} docName={docNames[s.document_id]} />
-            ))}
-          </div>
-        )}
-
-        {/* Copy */}
-        {!isUser && !streaming && (
-          <button onClick={copy} className="opacity-0 group-hover:opacity-100 transition-opacity self-start px-2 py-0.5 rounded text-xs text-slate-400 hover:text-slate-600 flex items-center gap-1">
-            {copied ? <><Check className="w-3 h-3 text-green-500" /> Copied</> : <><Copy className="w-3 h-3" /> Copy</>}
-          </button>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// ── Session list item ─────────────────────────────────────────────────────────
-function SessionItem({ session, active, onClick, onDelete }) {
-  return (
-    <div
-      onClick={onClick}
-      className={clsx('group flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer transition-colors text-sm',
-        active ? 'bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400 font-medium'
-               : 'hover:bg-slate-100 dark:hover:bg-slate-700/50 text-slate-600 dark:text-slate-400'
-      )}
-    >
-      <MessageSquare className="w-3.5 h-3.5 flex-shrink-0" />
-      <span className="truncate flex-1">{session.title}</span>
-      <button
-        onClick={e => { e.stopPropagation(); onDelete(session.id) }}
-        className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:text-red-500 transition-all"
-      >
-        <Trash2 className="w-3 h-3" />
+    <div className="mt-2 -ml-3 flex gap-1">
+      <button onClick={copy} className="btn-quiet">
+        {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied ? 'Copied' : 'Copy'}
       </button>
+      {'speechSynthesis' in window && (
+        <button onClick={listen} className="btn-quiet">
+          {speaking ? <Square className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}{speaking ? 'Stop' : 'Listen'}
+        </button>
+      )}
     </div>
   )
 }
 
-// ── Main Chat Page ─────────────────────────────────────────────────────────────
+function Message({ msg, writing, docNames, onRetry }) {
+  if (msg.role === 'user') return (
+    <h2 className="ml-auto w-fit max-w-[85%] rounded-2xl bg-soft px-5 py-3 text-base font-semibold whitespace-pre-wrap break-words">
+      {msg.content}
+    </h2>
+  )
+  return (
+    <div>
+      {msg.content && <Markdown typing={writing}>{msg.content}</Markdown>}
+      {writing && !msg.content && <p className="text-muted animate-pulse">Looking through your files…</p>}
+      {msg.error && (
+        <div role="alert" className="notice mt-3 flex flex-wrap items-center justify-between gap-3">
+          <span>{msg.error}</span>
+          <button onClick={() => onRetry(msg)} className="btn-secondary text-ink">Try again</button>
+        </div>
+      )}
+      {!writing && !msg.error && <AnswerTools text={msg.content} />}
+      {!writing && !msg.error && msg.sources?.length > 0 && <Sources sources={msg.sources} docNames={docNames} />}
+    </div>
+  )
+}
+
+// ── Past questions ────────────────────────────────────────────────────────────
+function PastQuestions({ sessions, activeId, onPick, onNew, onDelete }) {
+  return (
+    <>
+      <button onClick={onNew} className="btn-primary w-full"><Plus className="w-5 h-5" /> New question</button>
+      <h2 className="mt-6 mb-2 px-2 text-base">Past questions</h2>
+      {sessions.length === 0 && <p className="px-2 text-muted">None yet.</p>}
+      <ul className="space-y-1">
+        {sessions.map(s => (
+          <li key={s.id} className={clsx('flex items-center rounded-lg hover:bg-soft', s.id === activeId && 'bg-soft')}>
+            <button onClick={() => onPick(s.id)} aria-current={s.id === activeId || undefined}
+              className={clsx('flex-1 min-w-0 min-h-11 px-2 text-left truncate', s.id === activeId && 'font-bold')}>
+              {s.title}
+            </button>
+            <button onClick={() => onDelete(s)} aria-label={`Delete “${s.title}”`} className="btn-icon hover:text-bad">
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function FilePicker({ docs, selected, onChange, onClose }) {
+  const ref = useRef()
+  useEffect(() => { ref.current.showModal() }, [])
+  return (
+    <dialog ref={ref} onClose={onClose} aria-labelledby="pick-title"
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-card text-ink p-6">
+      <h2 id="pick-title">Which files should answers use?</h2>
+      <p className="mt-1 text-muted">Leave them all unchecked to use everything.</p>
+      <div className="my-4 max-h-[50vh] overflow-y-auto">
+        {docs.map(d => (
+          <label key={d.id} className="flex items-center gap-3 min-h-11 px-2 rounded-lg hover:bg-soft cursor-pointer">
+            <input type="checkbox" className="w-5 h-5 accent-main flex-shrink-0" checked={selected.includes(d.id)}
+              onChange={e => onChange(e.target.checked ? [...selected, d.id] : selected.filter(x => x !== d.id))} />
+            <span className="min-w-0 break-words">{d.original_name}</span>
+          </label>
+        ))}
+      </div>
+      <button onClick={() => ref.current.close()} className="btn-primary w-full">Done</button>
+    </dialog>
+  )
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────
 export default function ChatPage() {
-  const { sessionId: routeSessionId } = useParams()
+  usePageTitle('Ask')
+  const { sessionId } = useParams()
+  const { state } = useLocation()
   const navigate = useNavigate()
 
   const [sessions, setSessions] = useState([])
-  const [activeSession, setActiveSession] = useState(null)
   const [messages, setMessages] = useState([])
-  const [input, setInput] = useState('')
-  const [streaming, setStreaming] = useState(false)
-  const [docs, setDocs] = useState([])
-  const [selectedDocs, setSelectedDocs] = useState([])
-  const [showDocFilter, setShowDocFilter] = useState(false)
-  const [listening, setListening] = useState(false)
-  const [ttsEnabled, setTtsEnabled] = useState(false)
-  const [sessionsOpen, setSessionsOpen] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [streaming, setStreaming] = useState(null)   // id of the answer being written
+  const [docs, setDocs] = useState(null)
+  const [selected, setSelected] = useState(state?.docs || [])
+  const [picking, setPicking] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [deleting, setDeleting] = useState(null)
 
-  const bottomRef = useRef()
-  const textareaRef = useRef()
-  const recognitionRef = useRef()
+  const scrollRef = useRef()
+  const followRef = useRef(true)   // stop following new text once the reader scrolls up
+  const viewRef = useRef(0)        // changes when another conversation is opened
+  const shownRef = useRef(null)    // the conversation already on screen
+  const startedRef = useRef(false)
 
-  // Doc name map for source display
-  const docNames = docs.reduce((acc, d) => { acc[d.id] = d.original_name; return acc }, {})
+  const docNames = Object.fromEntries((docs || []).map(d => [d.id, d.original_name]))
+  const ready = (docs || []).filter(d => d.status === 'ready')
 
-  // Load sessions + docs on mount
   useEffect(() => {
-    chatApi.listSessions().then(setSessions).catch(console.error)
-    documentsApi.list().then(d => setDocs(d.filter(x => x.status === 'ready'))).catch(console.error)
+    chatApi.listSessions().then(setSessions).catch(() => {})
+    documentsApi.list().then(setDocs).catch(() => {})
   }, [])
 
-  // Load messages when session changes
-  useEffect(() => {
-    if (!routeSessionId) { setMessages([]); setActiveSession(null); return }
-    setActiveSession(routeSessionId)
-    chatApi.getMessages(routeSessionId)
-      .then(setMessages)
-      .catch(() => toast.error('Failed to load chat history'))
-  }, [routeSessionId])
+  const loadMessages = useCallback(() => {
+    const view = ++viewRef.current
+    setMessages([])
+    setFailed(false)
+    followRef.current = true
+    if (!sessionId) { setLoading(false); return }
+    setLoading(true)
+    chatApi.getMessages(sessionId)
+      .then(m => { if (view === viewRef.current) setMessages(m) })
+      .catch(() => { if (view === viewRef.current) setFailed(true) })
+      .finally(() => { if (view === viewRef.current) setLoading(false) })
+  }, [sessionId])
 
-  // Auto-scroll
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const target = sessionId || 'new'
+    if (shownRef.current === target) return
+    shownRef.current = target
+    loadMessages()
+  }, [sessionId, loadMessages])
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el && followRef.current) el.scrollTop = el.scrollHeight
   }, [messages])
 
-  const newChat = async () => {
-    navigate('/chat')
-    setMessages([])
-    setActiveSession(null)
-  }
+  const ask = async text => {
+    if (streaming) return
+    const view = viewRef.current
+    const id = `new-${Date.now()}`
+    const update = change => setMessages(m => m.map(x => x.id === id ? { ...x, ...change(x) } : x))
+    let session = sessionId
+    let finished = false
 
-  const deleteSession = async (id) => {
-    try {
-      await chatApi.deleteSession(id)
-      setSessions(s => s.filter(x => x.id !== id))
-      if (activeSession === id) newChat()
-    } catch { toast.error('Could not delete session') }
-  }
-
-  const sendMessage = useCallback(async () => {
-    const text = input.trim()
-    if (!text || streaming) return
-    setInput('')
-
-    // Optimistic user message
-    const userMsg = { id: Date.now(), role: 'user', content: text, sources: [] }
-    setMessages(m => [...m, userMsg])
-    setStreaming(true)
-
-    // Placeholder assistant message
-    const assistId = Date.now() + 1
-    setMessages(m => [...m, { id: assistId, role: 'assistant', content: '', sources: [] }])
+    followRef.current = true
+    setStreaming(id)
+    setMessages(m => [...m, { id: `${id}-q`, role: 'user', content: text }, { id, role: 'assistant', content: '', question: text }])
 
     try {
-      const res = await chatApi.sendMessage(text, activeSession, selectedDocs.length ? selectedDocs : null)
+      const res = await chatApi.sendMessage(text, sessionId, selected.length ? selected : null)
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
-      let sources = []
-      let newSessionId = activeSession
-      let answer = ''
       let buffer = ''
-
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
@@ -193,204 +231,146 @@ export default function ChatPage() {
         buffer = lines.pop()
         for (const line of lines) {
           if (!line.startsWith('data: ')) continue
-          try {
-            const event = JSON.parse(line.slice(6))
-            if (event.type === 'sources') {
-              sources = event.data
-              newSessionId = event.session_id || newSessionId
-              setMessages(m => m.map(x => x.id === assistId ? { ...x, sources } : x))
-            } else if (event.type === 'token') {
-              answer += event.data
-              setMessages(m => m.map(x => x.id === assistId ? { ...x, content: x.content + event.data } : x))
-            } else if (event.type === 'done') {
-              newSessionId = event.session_id || newSessionId
-            } else if (event.type === 'error') {
-              newSessionId = event.session_id || newSessionId
-              toast.error(event.data)
-              if (!answer) setMessages(m => m.filter(x => x.id !== assistId))
-            }
-          } catch { /* ignore parse errors */ }
+          const event = JSON.parse(line.slice(6))
+          session = event.session_id || session
+          if (event.type === 'sources') update(() => ({ sources: event.data }))
+          else if (event.type === 'token') update(x => ({ content: x.content + event.data }))
+          else if (event.type === 'done') finished = true
+          else if (event.type === 'error') { finished = true; update(() => ({ error: event.data })) }
         }
       }
-
-      // Navigate to the session
-      if (newSessionId && newSessionId !== activeSession) {
-        setActiveSession(newSessionId)
-        navigate(`/chat/${newSessionId}`, { replace: true })
-        chatApi.listSessions().then(setSessions)
-      }
-
-      // TTS
-      if (ttsEnabled && answer) {
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(answer.slice(0, 500)))
-      }
+      if (!finished) update(() => ({ error: 'The answer was cut off.' }))
     } catch (err) {
-      toast.error(errorMessage(err, 'Message failed. Check your connection.'))
-      setMessages(m => m.filter(x => x.id !== assistId))
+      update(() => ({ error: errorMessage(err, 'We couldn’t get an answer. Check your connection.') }))
     } finally {
-      setStreaming(false)
+      setStreaming(null)
     }
-  }, [input, streaming, activeSession, selectedDocs, ttsEnabled])
 
-  const handleKey = e => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }
+    if (session !== sessionId) {
+      chatApi.listSessions().then(setSessions).catch(() => {})
+      // Don't pull the reader back if they have opened something else
+      if (view === viewRef.current) {
+        shownRef.current = session
+        navigate(`/chat/${session}`, { replace: true })
+      }
+    }
   }
 
-  // Speech-to-text
-  const toggleListening = () => {
-    if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
-      toast.error('Speech recognition not supported in this browser')
-      return
-    }
-    if (listening) {
-      recognitionRef.current?.stop()
-      setListening(false)
-      return
-    }
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition
-    const rec = new SR()
-    rec.continuous = false
-    rec.interimResults = false
-    rec.onresult = e => setInput(i => i + ' ' + e.results[0][0].transcript)
-    rec.onend = () => setListening(false)
-    rec.onerror = e => {
-      setListening(false)
-      if (e.error === 'not-allowed') toast.error('Microphone access was denied')
-    }
-    rec.start()
-    recognitionRef.current = rec
-    setListening(true)
+  // A question typed on the home page
+  useEffect(() => {
+    if (!state?.ask || startedRef.current) return
+    startedRef.current = true
+    navigate('/chat', { replace: true, state: null })
+    ask(state.ask)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const retry = msg => {
+    setMessages(m => m.filter(x => x.id !== msg.id && x.id !== `${msg.id}-q`))
+    ask(msg.question)
   }
+
+  const startNew = () => {
+    setHistoryOpen(false)
+    if (sessionId) navigate('/chat')
+    else loadMessages()
+  }
+
+  const remove = async s => {
+    try {
+      await chatApi.deleteSession(s.id)
+      setSessions(list => list.filter(x => x.id !== s.id))
+      if (s.id === sessionId) navigate('/chat')
+    } catch { toast.error('We couldn’t delete that. Please try again.') }
+  }
+
+  const history = (
+    <PastQuestions sessions={sessions} activeId={sessionId} onNew={startNew}
+      onPick={id => { setHistoryOpen(false); navigate(`/chat/${id}`) }} onDelete={setDeleting} />
+  )
+  const empty = messages.length === 0 && !loading && !failed
 
   return (
-    <div className="flex h-full overflow-hidden">
-      {/* Sessions sidebar */}
-      <div className={clsx('flex flex-col border-r bg-white dark:bg-slate-800 transition-all duration-200 flex-shrink-0',
-        sessionsOpen ? 'w-56' : 'w-0 overflow-hidden')}>
-        <div className="p-3 border-b">
-          <button onClick={newChat} className="btn-primary w-full justify-center text-xs py-2">
-            <Plus className="w-3.5 h-3.5" /> New Chat
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
-          {sessions.length === 0 && (
-            <p className="text-xs text-slate-400 text-center py-4">No chats yet</p>
-          )}
-          {sessions.map(s => (
-            <SessionItem key={s.id} session={s} active={s.id === activeSession}
-              onClick={() => navigate(`/chat/${s.id}`)}
-              onDelete={deleteSession} />
-          ))}
-        </div>
-      </div>
+    <div className="h-full flex">
+      <aside className="hidden lg:block w-72 flex-shrink-0 border-r bg-card p-4 overflow-y-auto">{history}</aside>
 
-      {/* Main chat area */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Topbar */}
-        <div className="flex items-center gap-2 px-4 py-2.5 border-b bg-white dark:bg-slate-800">
-          <button onClick={() => setSessionsOpen(o => !o)} className="btn-ghost py-1.5">
-            {sessionsOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-          </button>
-          <span className="text-sm font-medium flex-1 truncate">
-            {activeSession ? sessions.find(s => s.id === activeSession)?.title || 'Chat' : 'New Chat'}
-          </span>
+      {historyOpen && (
+        <div className="lg:hidden fixed inset-0 z-40 bg-card p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-label="Past questions"
+          onKeyDown={e => e.key === 'Escape' && setHistoryOpen(false)}>
+          <div className="flex justify-end mb-2">
+            <button autoFocus onClick={() => setHistoryOpen(false)} aria-label="Close" className="btn-icon"><X className="w-6 h-6" /></button>
+          </div>
+          {history}
+        </div>
+      )}
 
-          {/* Doc filter */}
-          <div className="relative">
-            <button onClick={() => setShowDocFilter(o => !o)}
-              className={clsx('btn-ghost text-xs py-1.5 px-2.5', selectedDocs.length && 'text-brand-600 bg-brand-50 dark:bg-brand-900/20')}>
-              <FileText className="w-3.5 h-3.5" />
-              {selectedDocs.length ? `${selectedDocs.length} doc${selectedDocs.length > 1 ? 's' : ''}` : 'All docs'}
-            </button>
-            {showDocFilter && (
-              <div className="absolute right-0 top-10 w-64 card shadow-lg z-20 p-2 space-y-1 max-h-60 overflow-y-auto">
-                <p className="text-xs font-semibold text-slate-500 px-2 pb-1">Filter to specific documents</p>
-                {docs.map(d => (
-                  <label key={d.id} className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer">
-                    <input type="checkbox" className="rounded accent-brand-600"
-                      checked={selectedDocs.includes(d.id)}
-                      onChange={e => setSelectedDocs(s => e.target.checked ? [...s, d.id] : s.filter(x => x !== d.id))} />
-                    <span className="text-xs truncate">{d.original_name}</span>
-                  </label>
-                ))}
-                {docs.length === 0 && <p className="text-xs text-slate-400 text-center py-2">No ready documents</p>}
-                {selectedDocs.length > 0 && (
-                  <button onClick={() => setSelectedDocs([])} className="text-xs text-red-500 px-2 py-1 hover:underline">Clear filter</button>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <div className="lg:hidden flex justify-between px-2 py-1 border-b bg-card">
+          <button onClick={() => setHistoryOpen(true)} className="btn-quiet"><History className="w-5 h-5" /> Past questions</button>
+          {!empty && <button onClick={startNew} className="btn-quiet"><Plus className="w-5 h-5" /> New</button>}
+        </div>
+
+        <div ref={scrollRef} className="flex-1 overflow-y-auto"
+          onScroll={e => { const el = e.currentTarget; followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}>
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 min-h-full flex flex-col">
+            {loading && <Loading />}
+            {failed && <LoadError onRetry={loadMessages}>We couldn’t open this conversation.</LoadError>}
+            {empty && (
+              <div className="my-auto">
+                <h1>Ask your files a question</h1>
+                {docs && ready.length === 0 ? (
+                  <>
+                    <p className="mt-2 mb-5 text-muted">
+                      {docs.length ? 'Your files aren’t ready yet. Check how they’re doing, then come back.' : 'Add a file first, so there’s something to answer from.'}
+                    </p>
+                    <Link to="/documents" className="btn-primary">{docs.length ? 'See your files' : 'Add a file'}</Link>
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-2 mb-5 text-muted">Write it the way you’d ask a person. Or start with one of these:</p>
+                    <ul className="space-y-2">
+                      {STARTERS.map(q => (
+                        <li key={q}><button onClick={() => ask(q)} disabled={!!streaming} className="btn-secondary text-left">{q}</button></li>
+                      ))}
+                    </ul>
+                  </>
                 )}
               </div>
             )}
-          </div>
-
-          {/* TTS toggle */}
-          <button onClick={() => setTtsEnabled(t => !t)}
-            className={clsx('btn-ghost py-1.5', ttsEnabled && 'text-brand-600')} title="Text-to-speech">
-            {ttsEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          </button>
-        </div>
-
-        {/* Messages */}
-        <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6">
-          {messages.length === 0 && (
-            <div className="h-full flex flex-col items-center justify-center text-center gap-4 text-slate-400">
-              <Bot className="w-14 h-14 opacity-20" />
-              <div>
-                <p className="font-medium text-slate-600 dark:text-slate-300">Start a conversation</p>
-                <p className="text-sm mt-1">Ask anything about your uploaded documents</p>
-              </div>
-              <div className="grid grid-cols-2 gap-2 w-full max-w-sm">
-                {['Summarize my documents', 'What are the key points?', 'Compare the documents', 'Find information about…'].map(q => (
-                  <button key={q} onClick={() => setInput(q)}
-                    className="text-left text-xs p-3 rounded-xl border hover:border-brand-400 hover:text-brand-600 transition-colors">
-                    {q}
-                  </button>
-                ))}
-              </div>
+            <div className="space-y-8">
+              {messages.map(msg => (
+                <Message key={msg.id} msg={msg} docNames={docNames} onRetry={retry}
+                  writing={msg.id === streaming && !msg.error} />
+              ))}
             </div>
-          )}
-
-          {messages.map((msg, i) => (
-            <Message
-              key={msg.id || i}
-              msg={msg}
-              streaming={streaming && i === messages.length - 1 && msg.role === 'assistant'}
-              docNames={docNames}
-            />
-          ))}
-          <div ref={bottomRef} />
-        </div>
-
-        {/* Input area */}
-        <div className="px-4 py-3 border-t bg-white dark:bg-slate-800">
-          <div className="flex items-end gap-2 max-w-4xl mx-auto">
-            <div className="flex-1 relative">
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                onKeyDown={handleKey}
-                placeholder="Ask a question about your documents…"
-                rows={1}
-                className="input resize-none py-2.5 pr-10 max-h-40 overflow-y-auto leading-relaxed"
-                style={{ height: 'auto' }}
-                onInput={e => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px' }}
-                disabled={streaming}
-              />
-            </div>
-            <button onClick={toggleListening}
-              className={clsx('btn-ghost p-2.5 flex-shrink-0', listening && 'text-red-500 animate-pulse')}
-              title="Voice input">
-              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            </button>
-            <button onClick={sendMessage} disabled={!input.trim() || streaming}
-              className="btn-primary p-2.5 flex-shrink-0">
-              {streaming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            </button>
           </div>
-          <p className="text-center text-xs text-slate-400 mt-2">
-            Shift+Enter for new line · Answers sourced from your documents
-          </p>
+        </div>
+        <p role="status" className="sr-only">{streaming ? 'Writing an answer' : messages.length ? 'Answer finished' : ''}</p>
+
+        <div className="border-t bg-card">
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3">
+            <AskBox onAsk={ask} busy={!!streaming} />
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 text-sm text-muted">
+              {ready.length > 0 && (
+                <button onClick={() => setPicking(true)} className="btn-quiet -ml-3 min-w-0 max-w-full text-sm">
+                  <FileText className="w-4 h-4 flex-shrink-0" />
+                  <span className="truncate">
+                    {selected.length === 0 ? 'Using all your files'
+                      : selected.length === 1 ? `Only using ${docNames[selected[0]] || '1 file'}` : `Only using ${selected.length} files`}
+                  </span>
+                </button>
+              )}
+              <span className="hidden sm:inline">AI can get things wrong. Check the passages.</span>
+            </div>
+          </div>
         </div>
       </div>
+
+      {picking && <FilePicker docs={ready} selected={selected} onChange={setSelected} onClose={() => setPicking(false)} />}
+      {deleting && (
+        <ConfirmDialog title={`Delete “${deleting.title}”?`} confirmLabel="Delete" onConfirm={() => remove(deleting)} onClose={() => setDeleting(null)}>
+          The question and its answers will be gone for good.
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

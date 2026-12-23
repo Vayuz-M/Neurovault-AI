@@ -1,164 +1,118 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { FileText, MessageSquare } from 'lucide-react'
 import { dashboardApi } from '../services/api'
 import { useAuth } from '../context/AuthContext'
-import {
-  FileText, MessageSquare, Zap, HardDrive,
-  ArrowRight, TrendingUp, Clock, CheckCircle2, AlertCircle
-} from 'lucide-react'
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import clsx from 'clsx'
+import AskBox from '../components/AskBox'
+import Uploader from '../components/Uploader'
+import { Loading, LoadError, formatBytes, formatDate, usePageTitle } from '../components/ui'
 
-function StatCard({ icon: Icon, label, value, sub, color = 'brand' }) {
-  const colors = {
-    brand: 'bg-brand-50 dark:bg-brand-900/20 text-brand-600 dark:text-brand-400',
-    green: 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400',
-    amber: 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400',
-    purple: 'bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400',
-  }
+const STATUS = { processing: 'Being read', error: 'Couldn’t be read' }
+
+function WeekChart({ trend, total }) {
+  const most = Math.max(...trend.map(d => d.queries), 1)
   return (
-    <div className="card p-5">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">{label}</p>
-          <p className="text-2xl font-bold mt-1">{value}</p>
-          {sub && <p className="text-xs text-slate-400 mt-0.5">{sub}</p>}
-        </div>
-        <div className={clsx('p-2.5 rounded-lg', colors[color])}>
-          <Icon className="w-5 h-5" />
-        </div>
-      </div>
-    </div>
+    <section>
+      <h2>Your week</h2>
+      <p className="text-muted">{total === 1 ? '1 question' : `${total} questions`} in the last 7 days</p>
+      <ul className="mt-4 grid grid-cols-7 gap-2 max-w-lg">
+        {trend.map((d, i) => (
+          <li key={d.date} title={`${d.date}: ${d.queries}`} className="text-center text-sm">
+            <div aria-hidden="true" className="h-24 flex flex-col justify-end items-center border-b border-edge">
+              {d.queries > 0 && <>
+                <span className="font-semibold">{d.queries}</span>
+                <span className="w-6 rounded-t bg-main" style={{ height: `${(d.queries / most) * 70}%` }} />
+              </>}
+            </div>
+            <span aria-hidden="true" className="block mt-1.5 text-muted">{i === trend.length - 1 ? 'Today' : d.date.split(' ')[1]}</span>
+            <span className="sr-only">{d.date}: {d.queries} questions</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
-function formatBytes(bytes) {
-  if (!bytes) return '0 B'
-  const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`
-}
-
-const STATUS_ICON = {
-  ready: <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />,
-  processing: <Clock className="w-3.5 h-3.5 text-amber-500" />,
-  error: <AlertCircle className="w-3.5 h-3.5 text-red-500" />,
+function RecentList({ title, to, linkLabel, items }) {
+  return (
+    <section className="min-w-0">
+      <div className="flex items-baseline justify-between gap-4 mb-3">
+        <h2>{title}</h2>
+        <Link to={to} className="font-semibold text-main underline underline-offset-4">{linkLabel}</Link>
+      </div>
+      <ul className="panel divide-y overflow-hidden">
+        {items.map(({ id, icon: Icon, name, note, href }) => (
+          <li key={id}>
+            <Link to={href} className="flex items-center gap-3 px-4 py-3 hover:bg-soft">
+              <Icon className="w-5 h-5 text-main flex-shrink-0" />
+              <span className="min-w-0">
+                <span className="block font-semibold truncate">{name}</span>
+                <span className="block text-sm text-muted">{note}</span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 export default function DashboardPage() {
+  usePageTitle('Home')
   const { user } = useAuth()
+  const navigate = useNavigate()
   const [stats, setStats] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
-  useEffect(() => {
-    dashboardApi.stats().then(setStats).catch(console.error).finally(() => setLoading(false))
+  const load = useCallback(() => {
+    setFailed(false)
+    dashboardApi.stats().then(setStats).catch(() => setFailed(true))
   }, [])
+  useEffect(() => { load() }, [load])
 
-  if (loading) return (
-    <div className="p-8 space-y-4">
-      {[1,2,3,4].map(i => <div key={i} className="h-24 rounded-xl bg-slate-200 dark:bg-slate-700 animate-pulse" />)}
+  if (failed) return <div className="page"><LoadError onRetry={load}>We couldn’t load your home page.</LoadError></div>
+  if (!stats) return <Loading />
+
+  const name = user?.full_name?.trim().split(' ')[0]
+  const { documents, usage, trend, recent_documents: files, recent_chats: chats } = stats
+
+  if (documents.total === 0) return (
+    <div className="page max-w-2xl">
+      <h1>Hello, {name}</h1>
+      <p className="mt-2 mb-8 text-lg text-muted">
+        Start with one file: a contract, a manual, class notes, anything with words in it. Then ask it a question.
+      </p>
+      <Uploader onUploaded={() => navigate('/documents')} />
+      {chats.length > 0 && (
+        <div className="mt-10">
+          <RecentList title="Past questions" to="/chat" linkLabel="Ask something new"
+            items={chats.map(c => ({ id: c.id, icon: MessageSquare, name: c.title, note: formatDate(c.updated_at), href: `/chat/${c.id}` }))} />
+        </div>
+      )}
     </div>
   )
 
   return (
-    <div className="p-6 md:p-8 max-w-6xl mx-auto space-y-8 animate-fade-in">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold">Good {getGreeting()}, {user?.full_name?.split(' ')[0]} 👋</h1>
-        <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">Here's what's happening with your knowledge base.</p>
+    <div className="page space-y-12">
+      <section>
+        <h1 className="mb-5">What would you like to know, {name}?</h1>
+        <AskBox onAsk={ask => navigate('/chat', { state: { ask } })} />
+        <p className="mt-3 text-muted">
+          {documents.ready === 0 ? 'None of your files are ready yet.' : documents.ready === 1 ? '1 file is ready to answer from.' : `${documents.ready} files are ready to answer from.`}
+        </p>
+      </section>
+
+      <div className="grid md:grid-cols-2 gap-10">
+        <RecentList title="Recent files" to="/documents" linkLabel="All files"
+          items={files.map(d => ({ id: d.id, icon: FileText, name: d.name, note: STATUS[d.status] || `Added ${formatDate(d.created_at)}`, href: '/documents' }))} />
+        {chats.length > 0 && (
+          <RecentList title="Past questions" to="/chat" linkLabel="Ask something new"
+            items={chats.map(c => ({ id: c.id, icon: MessageSquare, name: c.title, note: formatDate(c.updated_at), href: `/chat/${c.id}` }))} />
+        )}
       </div>
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard icon={FileText} label="Documents" value={stats?.documents.total ?? 0} sub={`${stats?.documents.ready ?? 0} ready`} color="brand" />
-        <StatCard icon={MessageSquare} label="Chat Sessions" value={stats?.chats.total_sessions ?? 0} sub={`${stats?.chats.total_messages ?? 0} messages`} color="purple" />
-        <StatCard icon={Zap} label="Queries This Week" value={stats?.usage.queries_this_week ?? 0} color="amber" />
-        <StatCard icon={HardDrive} label="Storage Used" value={formatBytes(stats?.documents.total_size_bytes)} color="green" />
-      </div>
-
-      {/* Chart */}
-      <div className="card p-5">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="font-semibold text-sm">Query Activity</h2>
-            <p className="text-xs text-slate-500">Last 7 days</p>
-          </div>
-          <TrendingUp className="w-4 h-4 text-brand-500" />
-        </div>
-        <ResponsiveContainer width="100%" height={160}>
-          <AreaChart data={stats?.trend ?? []}>
-            <defs>
-              <linearGradient id="qGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3} />
-                <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <XAxis dataKey="date" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
-            <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-            <Area type="monotone" dataKey="queries" stroke="#6366f1" fill="url(#qGrad)" strokeWidth={2} />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-
-      {/* Recent docs + chats */}
-      <div className="grid md:grid-cols-2 gap-6">
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-sm">Recent Documents</h2>
-            <Link to="/documents" className="text-xs text-brand-600 hover:underline flex items-center gap-1">
-              View all <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-          {stats?.recent_documents?.length === 0 && (
-            <p className="text-sm text-slate-400 text-center py-4">No documents yet</p>
-          )}
-          <div className="space-y-2">
-            {stats?.recent_documents?.map(doc => (
-              <div key={doc.id} className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
-                {STATUS_ICON[doc.status]}
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{doc.name}</p>
-                  <p className="text-xs text-slate-400">{new Date(doc.created_at).toLocaleDateString()}</p>
-                </div>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 uppercase">{doc.type}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-sm">Recent Chats</h2>
-            <Link to="/chat" className="text-xs text-brand-600 hover:underline flex items-center gap-1">
-              New chat <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-          {stats?.recent_chats?.length === 0 && (
-            <p className="text-sm text-slate-400 text-center py-4">No chats yet. Start a conversation!</p>
-          )}
-          <div className="space-y-2">
-            {stats?.recent_chats?.map(chat => (
-              <Link key={chat.id} to={`/chat/${chat.id}`}
-                className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
-                <MessageSquare className="w-3.5 h-3.5 text-brand-400 flex-shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{chat.title}</p>
-                  <p className="text-xs text-slate-400">{new Date(chat.updated_at).toLocaleDateString()}</p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </div>
+      {usage.queries_this_week > 0 && <WeekChart trend={trend} total={usage.queries_this_week} />}
+      <p className="text-sm text-muted">Your files use {formatBytes(documents.total_size_bytes)} of storage.</p>
     </div>
   )
-}
-
-function getGreeting() {
-  const h = new Date().getHours()
-  if (h < 12) return 'morning'
-  if (h < 18) return 'afternoon'
-  return 'evening'
 }

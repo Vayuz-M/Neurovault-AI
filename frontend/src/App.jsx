@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 import { AuthProvider, useAuth } from './context/AuthContext'
@@ -7,22 +7,28 @@ import { ThemeProvider } from './context/ThemeContext'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import Layout from './components/layout/Layout'
+import { Loading, LoadError } from './components/ui'
 
-// Loaded on demand: charts and markdown make up most of the bundle
+// Loaded on demand: markdown makes up much of the bundle
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage'))
 const SearchPage = lazy(() => import('./pages/SearchPage'))
 
 function PrivateRoute({ children }) {
-  const { user, loading } = useAuth()
-  if (loading) return <div className="h-screen flex items-center justify-center"><span className="animate-spin text-brand-500">◌</span></div>
+  const { user, loading, unreachable, retry } = useAuth()
+  if (loading) return <Loading label="Opening your files…" />
+  if (unreachable) return (
+    <div className="max-w-xl mx-auto p-6">
+      <LoadError onRetry={retry}>We couldn’t reach the server. You’re still signed in.</LoadError>
+    </div>
+  )
   return user ? children : <Navigate to="/login" replace />
 }
 
 function PublicRoute({ children }) {
   const { user, loading } = useAuth()
-  if (loading) return null
+  if (loading) return <Loading />
   return user ? <Navigate to="/dashboard" replace /> : children
 }
 
@@ -32,13 +38,12 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <Toaster
-            position="top-right"
+            position="top-center"
             toastOptions={{
-              className: 'dark:bg-slate-800 dark:text-slate-100',
-              duration: 4000,
+              duration: 5000,
+              style: { background: 'rgb(var(--ink))', color: 'rgb(var(--page))' },
             }}
           />
-          <Suspense fallback={null}>
           <Routes>
             <Route path="/login"    element={<PublicRoute><LoginPage /></PublicRoute>} />
             <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
@@ -53,7 +58,6 @@ export default function App() {
 
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
-          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </ThemeProvider>
