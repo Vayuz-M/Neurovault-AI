@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { chatApi, documentsApi } from '../services/api'
+import { chatApi, documentsApi, errorMessage } from '../services/api'
 import {
   Send, Plus, Trash2, Mic, MicOff, Volume2, VolumeX,
   Loader2, MessageSquare, FileText, ChevronDown, ChevronRight,
@@ -181,11 +181,16 @@ export default function ChatPage() {
       const decoder = new TextDecoder()
       let sources = []
       let newSessionId = activeSession
+      let answer = ''
+      let buffer = ''
 
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
-        const lines = decoder.decode(value).split('\n')
+        // A network chunk can end mid-line, so keep the unfinished part
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop()
         for (const line of lines) {
           if (!line.startsWith('data: ')) continue
           try {
@@ -195,11 +200,14 @@ export default function ChatPage() {
               newSessionId = event.session_id || newSessionId
               setMessages(m => m.map(x => x.id === assistId ? { ...x, sources } : x))
             } else if (event.type === 'token') {
+              answer += event.data
               setMessages(m => m.map(x => x.id === assistId ? { ...x, content: x.content + event.data } : x))
             } else if (event.type === 'done') {
               newSessionId = event.session_id || newSessionId
             } else if (event.type === 'error') {
+              newSessionId = event.session_id || newSessionId
               toast.error(event.data)
+              if (!answer) setMessages(m => m.filter(x => x.id !== assistId))
             }
           } catch { /* ignore parse errors */ }
         }
@@ -213,15 +221,11 @@ export default function ChatPage() {
       }
 
       // TTS
-      if (ttsEnabled) {
-        const finalMsg = messages.find(m => m.id === assistId)
-        if (finalMsg?.content) {
-          const utterance = new SpeechSynthesisUtterance(finalMsg.content.slice(0, 500))
-          window.speechSynthesis.speak(utterance)
-        }
+      if (ttsEnabled && answer) {
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(answer.slice(0, 500)))
       }
     } catch (err) {
-      toast.error('Message failed. Check your connection.')
+      toast.error(errorMessage(err, 'Message failed. Check your connection.'))
       setMessages(m => m.filter(x => x.id !== assistId))
     } finally {
       setStreaming(false)
@@ -249,6 +253,10 @@ export default function ChatPage() {
     rec.interimResults = false
     rec.onresult = e => setInput(i => i + ' ' + e.results[0][0].transcript)
     rec.onend = () => setListening(false)
+    rec.onerror = e => {
+      setListening(false)
+      if (e.error === 'not-allowed') toast.error('Microphone access was denied')
+    }
     rec.start()
     recognitionRef.current = rec
     setListening(true)

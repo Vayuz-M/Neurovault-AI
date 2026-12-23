@@ -4,10 +4,10 @@
 ### Intelligent Knowledge Retrieval Platform
 
 ![Python](https://img.shields.io/badge/Python-3.11-blue?style=flat-square&logo=python)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.111-green?style=flat-square&logo=fastapi)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.168-green?style=flat-square&logo=fastapi)
 ![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react)
 ![Pinecone](https://img.shields.io/badge/Pinecone-Vector_DB-purple?style=flat-square)
-![Groq](https://img.shields.io/badge/Groq-LLaMA3-orange?style=flat-square)
+![Groq](https://img.shields.io/badge/Groq-LLM-orange?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)
 
 **Upload any document. Ask any question. Get instant AI-powered answers with citations.**
@@ -62,7 +62,7 @@ Question → embedding → Pinecone similarity search
         ↓
 Top-5 relevant chunks retrieved
         ↓
-Chunks + question → Groq LLaMA3
+Chunks + question → Groq LLM
         ↓
 Streamed answer with source citations
 ```
@@ -86,7 +86,7 @@ Streamed answer with source citations
 - Rate limiting (SlowAPI)
 
 ### AI & Data
-- Groq LLaMA3 70B (LLM)
+- Groq-hosted LLM (GPT-OSS 120B by default)
 - SentenceTransformers all-MiniLM-L6-v2 (embeddings)
 - Pinecone (vector database)
 - LangChain text splitters (chunking)
@@ -103,7 +103,7 @@ Streamed answer with source citations
 
 ### Prerequisites
 - Python 3.11+
-- Node.js 18+
+- Node.js 20.19+
 - PostgreSQL
 - Groq API key (free at console.groq.com)
 - Pinecone API key (free at pinecone.io)
@@ -144,9 +144,9 @@ http://localhost:5173
 Create `backend/.env` with:
 ```env
 DATABASE_URL=postgresql+asyncpg://postgres:password@localhost:5432/neurovault
-SECRET_KEY=your-secret-key
+SECRET_KEY=              # python -c "import secrets; print(secrets.token_hex(32))"
 GROQ_API_KEY=gsk_your-groq-key
-GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_MODEL=openai/gpt-oss-120b
 PINECONE_API_KEY=your-pinecone-key
 PINECONE_ENVIRONMENT=us-east-1
 PINECONE_INDEX_NAME=neurovault
@@ -194,6 +194,7 @@ Key endpoints:
 | GET | /documents/ | List documents |
 | POST | /chat/message | Send message (streaming) |
 | GET | /chat/sessions | List chat sessions |
+| GET | /documents/{id}/file | Download the original file |
 | GET | /search/ | Semantic search |
 | GET | /dashboard/stats | Usage analytics |
 
@@ -203,6 +204,27 @@ Key endpoints:
 ```bash
 cp .env.example .env   # Fill in your keys
 docker compose up --build
+```
+
+The app is then at http://localhost:5173 and the API at http://localhost:8000.
+
+### Before you deploy
+
+- **Set `SECRET_KEY`.** Without it the backend picks a random key at startup and everyone is signed out on each restart.
+- **Set `ALLOWED_ORIGINS`** to your frontend's URL, and build the frontend with `VITE_API_URL` pointing at your backend. Vite bakes it in at build time.
+- **Keep `UPLOAD_DIR` on persistent storage.** Summaries, insights and downloads read the original file.
+- **Run one backend process.** Uploads are processed in memory, and unfinished ones are marked as failed at startup.
+- **Behind a reverse proxy**, set `FORWARDED_ALLOW_IPS` to its address. Otherwise all users share one rate limit.
+- **There are no database migrations.** Tables are created on first start; later model changes must be applied by hand.
+
+## 🧪 Tests
+
+The tests need a PostgreSQL database, given by `DATABASE_URL`. They fake Pinecone, Groq and the embedding model.
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest tests
 ```
 
 ---

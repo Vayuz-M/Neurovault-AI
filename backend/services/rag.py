@@ -2,7 +2,6 @@
 RAG pipeline using Groq LLM + streaming.
 """
 from typing import List, Dict, AsyncIterator
-from loguru import logger
 from config import settings
 
 SYSTEM_PROMPT = """You are NeuroVault AI, an intelligent document assistant.
@@ -35,37 +34,38 @@ Question: {question}"""
     return messages
 
 
+_client = None
+
+
 def _get_client():
-    from groq import Groq
-    return Groq(api_key=settings.GROQ_API_KEY)
+    global _client
+    if _client is None:
+        from groq import AsyncGroq
+        _client = AsyncGroq(api_key=settings.GROQ_API_KEY, timeout=60)
+    return _client
 
 
-async def generate_answer(question: str, chunks: List[Dict], history: List[Dict] = None):
-    context = _build_context(chunks)
-    messages = _build_messages(question, context, history or [])
-    client = _get_client()
-    response = client.chat.completions.create(
-        model=settings.GROQ_MODEL,
-        messages=messages,
-        temperature=0.2,
-        max_tokens=1500,
-    )
-    return response.choices[0].message.content, response.usage.total_tokens
+def _model_args() -> Dict:
+    args = {"model": settings.GROQ_MODEL}
+    # gpt-oss models spend output tokens on reasoning before answering
+    if "gpt-oss" in settings.GROQ_MODEL:
+        args["reasoning_effort"] = "low"
+    return args
 
 
 async def stream_answer(question: str, chunks: List[Dict], history: List[Dict] = None) -> AsyncIterator[str]:
     context = _build_context(chunks)
     messages = _build_messages(question, context, history or [])
     client = _get_client()
-    stream = client.chat.completions.create(
-        model=settings.GROQ_MODEL,
+    stream = await client.chat.completions.create(
+        **_model_args(),
         messages=messages,
         temperature=0.2,
-        max_tokens=1500,
+        max_completion_tokens=3000,
         stream=True,
     )
-    for chunk in stream:
-        delta = chunk.choices[0].delta.content
+    async for chunk in stream:
+        delta = chunk.choices[0].delta.content if chunk.choices else None
         if delta:
             yield delta
 
@@ -73,14 +73,14 @@ async def stream_answer(question: str, chunks: List[Dict], history: List[Dict] =
 async def summarize_document(text: str) -> str:
     truncated = text[:12000]
     client = _get_client()
-    response = client.chat.completions.create(
-        model=settings.GROQ_MODEL,
+    response = await client.chat.completions.create(
+        **_model_args(),
         messages=[
             {"role": "system", "content": "You are a document summarization expert. Provide a structured, comprehensive summary."},
             {"role": "user", "content": f"Please summarize the following document:\n\n{truncated}"},
         ],
         temperature=0.3,
-        max_tokens=800,
+        max_completion_tokens=2000,
     )
     return response.choices[0].message.content
 
@@ -88,13 +88,13 @@ async def summarize_document(text: str) -> str:
 async def extract_key_insights(text: str) -> str:
     truncated = text[:12000]
     client = _get_client()
-    response = client.chat.completions.create(
-        model=settings.GROQ_MODEL,
+    response = await client.chat.completions.create(
+        **_model_args(),
         messages=[
             {"role": "system", "content": "Extract the most important insights, facts, and conclusions. Format as bullet points."},
             {"role": "user", "content": truncated},
         ],
         temperature=0.2,
-        max_tokens=600,
+        max_completion_tokens=2000,
     )
     return response.choices[0].message.content

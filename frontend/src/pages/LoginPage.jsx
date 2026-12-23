@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { errorMessage } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { Brain, Eye, EyeOff, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -18,7 +19,7 @@ export default function LoginPage() {
       await login(form.email, form.password)
       navigate('/dashboard')
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Invalid credentials')
+      toast.error(errorMessage(err, 'Could not sign in. Please try again.'))
     } finally {
       setLoading(false)
     }

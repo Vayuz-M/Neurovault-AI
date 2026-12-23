@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { searchApi } from '../services/api'
+import { searchApi, errorMessage } from '../services/api'
 import { Search, FileText, Loader2, AlertCircle } from 'lucide-react'
 import clsx from 'clsx'
 
@@ -8,7 +8,7 @@ function highlightText(text, query) {
   const regex = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi')
   const parts = text.split(regex)
   return parts.map((part, i) =>
-    regex.test(part) ? <mark key={i} className="bg-yellow-200 dark:bg-yellow-800 rounded px-0.5">{part}</mark> : part
+    i % 2 === 1 ? <mark key={i} className="bg-yellow-200 dark:bg-yellow-800 rounded px-0.5">{part}</mark> : part
   )
 }
 
@@ -34,7 +34,7 @@ export default function SearchPage() {
       const data = await searchApi.search(query.trim(), 10, fileType || null)
       setResults(data)
     } catch (err) {
-      setError(err.response?.data?.detail || 'Search failed')
+      setError(errorMessage(err, 'Search failed'))
     } finally {
       setLoading(false)
     }

@@ -6,7 +6,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from typing import List
 
 
-CHUNK_SIZE = 512        # tokens approx
+CHUNK_SIZE = 512        # characters
 CHUNK_OVERLAP = 64
 
 
@@ -22,5 +22,6 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
         separators=["\n\n", "\n", ". ", " ", ""],
     )
     chunks = splitter.split_text(text)
-    # Filter out empty or very short chunks
-    return [c.strip() for c in chunks if len(c.strip()) > 50]
+    chunks = [c.strip() for c in chunks if c.strip()]
+    # Drop fragments, unless the whole document is that short
+    return [c for c in chunks if len(c) > 50] or chunks

@@ -11,11 +11,20 @@ api.interceptors.request.use(cfg => {
   return cfg
 })
 
-// Redirect to login on 401
+// FastAPI validation errors carry a list, which React cannot render as text
+export function errorMessage(err, fallback) {
+  const detail = err?.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg
+  if (err?.response?.status === 429) return 'Too many requests. Please wait a moment.'
+  return fallback
+}
+
+// Redirect to login when a session expires (a failed login is also a 401)
 api.interceptors.response.use(
   res => res,
   err => {
-    if (err.response?.status === 401) {
+    if (err.response?.status === 401 && !err.config?.url?.startsWith('/auth/login')) {
       localStorage.removeItem('nv_token')
       window.location.href = '/login'
     }
@@ -92,16 +101,25 @@ export const chatApi = {
     return data
   },
   // Streaming send – returns EventSource-like fetch stream
-  sendMessage: (message, sessionId, documentIds = null) => {
+  sendMessage: async (message, sessionId, documentIds = null) => {
     const token = localStorage.getItem('nv_token')
-    return fetch(`${BASE_URL}/chat/message`, {
+    const res = await fetch(`${BASE_URL}/chat/message`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ message, session_id: sessionId, document_ids: documentIds, stream: true }),
+      body: JSON.stringify({ message, session_id: sessionId, document_ids: documentIds }),
     })
+    if (res.status === 401) {
+      localStorage.removeItem('nv_token')
+      window.location.href = '/login'
+    }
+    if (!res.ok) {
+      const data = await res.json().catch(() => null)
+      throw Object.assign(new Error('Message failed'), { response: { status: res.status, data } })
+    }
+    return res
   },
 }
 

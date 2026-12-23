@@ -1,27 +1,30 @@
 """
 Semantic search routes across user's document corpus.
 """
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import Optional, List
+from typing import Optional
 
-from database import get_db
+from database import DbSession
 from models import Document
 from utils.auth import get_current_user
 from models import User
 from services.embeddings import get_query_embedding
 from services.vector_store import query_similar
+from middleware.rate_limit import limiter
 
 router = APIRouter()
 
 
 @router.get("/")
+@limiter.limit("60/minute")
 async def semantic_search(
-    q: str = Query(..., min_length=2, description="Search query"),
+    request: Request,
+    q: str = Query(..., min_length=2, max_length=1000, description="Search query"),
     top_k: int = Query(10, ge=1, le=20),
     file_type: Optional[str] = Query(None, description="Filter by file type: pdf, docx, txt"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = DbSession,
     current_user: User = Depends(get_current_user),
 ):
     """
@@ -43,7 +46,7 @@ async def semantic_search(
     doc_map = {str(d.id): d for d in docs}
 
     if not doc_map:
-        return {"results": [], "query": q}
+        return {"results": [], "query": q, "total": 0}
 
     # Embed query
     embedding = await get_query_embedding(q)

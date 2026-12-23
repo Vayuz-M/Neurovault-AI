@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { documentsApi } from '../services/api'
+import { documentsApi, errorMessage } from '../services/api'
 import {
   Upload, Trash2, FileText, File, FileType2,
   Loader2, CheckCircle2, AlertCircle, Clock,
@@ -47,7 +47,7 @@ function UploadZone({ onUploaded }) {
       toast.success('Document uploaded! Processing in background…')
       onUploaded()
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Upload failed')
+      toast.error(errorMessage(err, 'Upload failed'))
     } finally {
       setUploading(false)
       setProgress(0)
@@ -71,7 +71,7 @@ function UploadZone({ onUploaded }) {
         dragging ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/10' : 'border-slate-300 dark:border-slate-600 hover:border-brand-400 hover:bg-slate-50 dark:hover:bg-slate-800/50'
       )}
     >
-      <input ref={inputRef} type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={e => handleFiles(e.target.files)} />
+      <input ref={inputRef} type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={e => { handleFiles(e.target.files); e.target.value = '' }} />
       {uploading ? (
         <div className="space-y-3">
           <Loader2 className="w-10 h-10 text-brand-500 animate-spin mx-auto" />
@@ -107,8 +107,8 @@ function DocRow({ doc, onDelete, onRefresh }) {
         : await documentsApi.insights(doc.id)
       setResult({ type: action, text: action === 'summarize' ? data.summary : data.insights })
       setExpanded(true)
-    } catch {
-      toast.error('Action failed. Please try again.')
+    } catch (err) {
+      toast.error(errorMessage(err, 'Action failed. Please try again.'))
     } finally {
       setActionLoading('')
     }
