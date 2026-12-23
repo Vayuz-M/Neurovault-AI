@@ -2,6 +2,7 @@
 Pinecone vector store service.
 Handles upsert, query, and delete of document chunk embeddings.
 """
+import asyncio
 from typing import List, Dict, Any
 from loguru import logger
 from config import settings
@@ -22,7 +23,7 @@ def _get_index():
             logger.info(f"Creating Pinecone index: {settings.PINECONE_INDEX_NAME}")
             pc.create_index(
                 name=settings.PINECONE_INDEX_NAME,
-                dimension=384,   # OpenAI text-embedding-3-small
+                dimension=384,   # all-MiniLM-L6-v2
                 metric="cosine",
                 spec=ServerlessSpec(cloud="aws", region=settings.PINECONE_ENVIRONMENT),
             )
@@ -40,7 +41,7 @@ async def upsert_chunks(
     Store chunk embeddings in Pinecone with metadata.
     Returns number of vectors upserted.
     """
-    index = _get_index()
+    index = await asyncio.to_thread(_get_index)
     vectors = []
     for i, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
         vector_id = f"{document_id}_{i}"
@@ -58,7 +59,7 @@ async def upsert_chunks(
     # Batch upsert (Pinecone limit: 100 vectors per request)
     batch_size = 100
     for i in range(0, len(vectors), batch_size):
-        index.upsert(vectors=vectors[i: i + batch_size])
+        await asyncio.to_thread(index.upsert, vectors=vectors[i: i + batch_size])
 
     logger.info(f"Upserted {len(vectors)} vectors for document {document_id}")
     return len(vectors)
@@ -74,14 +75,15 @@ async def query_similar(
     Retrieve top-K similar chunks for a query.
     Optionally filter by document_ids.
     """
-    index = _get_index()
+    index = await asyncio.to_thread(_get_index)
 
     # Build metadata filter
     filter_dict: Dict[str, Any] = {"user_id": {"$eq": user_id}}
     if document_ids:
         filter_dict["document_id"] = {"$in": document_ids}
 
-    result = index.query(
+    result = await asyncio.to_thread(
+        index.query,
         vector=query_embedding,
         top_k=top_k,
         filter=filter_dict,
@@ -99,9 +101,13 @@ async def query_similar(
     return matches
 
 
-async def delete_document_vectors(document_id: str):
+async def delete_document_vectors(document_id: str, chunk_count: int):
     """Delete all vectors for a document."""
-    index = _get_index()
-    # Pinecone delete by metadata filter
-    index.delete(filter={"document_id": {"$eq": document_id}})
+    if not chunk_count:
+        return
+    index = await asyncio.to_thread(_get_index)
+    # By id: serverless indexes may not support deleting by metadata filter
+    ids = [f"{document_id}_{i}" for i in range(chunk_count)]
+    for i in range(0, len(ids), 1000):
+        await asyncio.to_thread(index.delete, ids=ids[i: i + 1000])
     logger.info(f"Deleted vectors for document {document_id}")

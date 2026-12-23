@@ -8,6 +8,9 @@
 .env.*.local
 *.env
 
+# --- Salesforce tooling ---
+.sfdx/
+
 # --- Python ---
 __pycache__/
 *.py[cod]

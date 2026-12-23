@@ -3,12 +3,13 @@ NeuroVault AI – FastAPI Application Entry Point
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 import os
 
 from config import settings
-from database import engine, Base
+from sqlalchemy import update
+from database import engine, Base, AsyncSessionLocal
+from models import Document
 from routes import auth, documents, chat, search, dashboard
 from middleware.rate_limit import limiter
 from slowapi import _rate_limit_exceeded_handler
@@ -20,9 +21,17 @@ from loguru import logger
 async def lifespan(app: FastAPI):
     """Startup and shutdown events."""
     logger.info("🚀 Starting NeuroVault AI...")
-    # Create tables if not exists (for dev; use Alembic in prod)
+    # Create tables if not exists (there are no migrations: alter existing tables by hand)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    # Processing runs in memory, so anything unfinished died with the last process
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(Document)
+            .where(Document.status == "processing")
+            .values(status="error", error_msg="Processing was interrupted. Please upload the file again.")
+        )
+        await db.commit()
     # Ensure upload directory exists
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
     logger.info("✅ Database tables ready")
@@ -49,10 +58,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# ── Static files (uploaded docs served for preview) ───────
-os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
 
 # ── Routers ───────────────────────────────────────────────
 app.include_router(auth.router,      prefix="/auth",      tags=["Authentication"])

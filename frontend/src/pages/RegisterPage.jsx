@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { errorMessage } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { Brain, Eye, EyeOff, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -21,7 +22,7 @@ export default function RegisterPage() {
       toast.success('Account created!')
       navigate('/dashboard')
     } catch (err) {
-      toast.error(err.response?.data?.detail || 'Registration failed')
+      toast.error(errorMessage(err, 'Registration failed'))
     } finally {
       setLoading(false)
     }

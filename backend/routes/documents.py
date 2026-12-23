@@ -1,16 +1,16 @@
 """
 Document management routes: upload, list, delete, summarize.
 """
-import os
 import uuid
 import asyncio
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks, Request
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select
 from loguru import logger
 
-from database import get_db
+from database import DbSession
 from models import Document, UsageLog
 from utils.auth import get_current_user
 from models import User
@@ -50,7 +50,7 @@ async def process_document(document_id: str, file_path: str, file_type: str, use
             logger.info(f"Processing document {document_id} ({file_type})")
 
             # 1. Extract text
-            text, page_count = extract_text(file_path, file_type)
+            text, page_count = await asyncio.to_thread(extract_text, file_path, file_type)
             if not text.strip():
                 raise ValueError("No text could be extracted from document")
 
@@ -77,13 +77,43 @@ async def process_document(document_id: str, file_path: str, file_type: str, use
             logger.info(f"Document {document_id} processed successfully")
 
         except Exception as e:
-            logger.error(f"Error processing document {document_id}: {e}")
+            logger.exception(f"Error processing document {document_id}: {e}")
+            await db.rollback()
             result = await db.execute(select(Document).where(Document.id == document_id))
             doc = result.scalar_one_or_none()
             if doc:
                 doc.status = "error"
-                doc.error_msg = str(e)
+                doc.error_msg = (
+                    str(e) if isinstance(e, ValueError)
+                    else "Processing failed. Please try uploading the file again."
+                )
                 await db.commit()
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+async def _get_owned_document(doc_id: uuid.UUID, db: AsyncSession, user: User) -> Document:
+    result = await db.execute(
+        select(Document).where(Document.id == doc_id, Document.user_id == user.id)
+    )
+    doc = result.scalar_one_or_none()
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    return doc
+
+
+def _stored_file(doc: Document) -> Path:
+    path = Path(settings.UPLOAD_DIR) / doc.filename
+    if not path.is_file():
+        raise HTTPException(410, "The original file is no longer stored. Please upload it again.")
+    return path
+
+
+async def _read_document(doc: Document) -> str:
+    if doc.status != "ready":
+        raise HTTPException(400, "Document is not ready yet")
+    text, _ = await asyncio.to_thread(extract_text, str(_stored_file(doc)), doc.file_type)
+    return text
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -94,7 +124,7 @@ async def upload_document(
     request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = DbSession,
     current_user: User = Depends(get_current_user),
 ):
     """Upload a PDF, DOCX, or TXT document for processing."""
@@ -111,14 +141,14 @@ async def upload_document(
 
     # Validate file size
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    content = await file.read()
+    content = await file.read(max_bytes + 1)
     if len(content) > max_bytes:
-        raise HTTPException(400, f"File exceeds {settings.MAX_UPLOAD_SIZE_MB}MB limit")
+        raise HTTPException(413, f"File exceeds {settings.MAX_UPLOAD_SIZE_MB}MB limit")
 
     # Save file
     stored_name = f"{uuid.uuid4()}.{file_type}"
     upload_path = Path(settings.UPLOAD_DIR) / stored_name
-    upload_path.write_bytes(content)
+    await asyncio.to_thread(upload_path.write_bytes, content)
 
     # Create DB record
     doc = Document(
@@ -149,7 +179,7 @@ async def upload_document(
 
 @router.get("/")
 async def list_documents(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = DbSession,
     current_user: User = Depends(get_current_user),
 ):
     """List all documents for the current user."""
@@ -177,17 +207,12 @@ async def list_documents(
 
 @router.get("/{doc_id}")
 async def get_document(
-    doc_id: str,
-    db: AsyncSession = Depends(get_db),
+    doc_id: uuid.UUID,
+    db: AsyncSession = DbSession,
     current_user: User = Depends(get_current_user),
 ):
     """Get a single document's details."""
-    result = await db.execute(
-        select(Document).where(Document.id == doc_id, Document.user_id == current_user.id)
-    )
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(404, "Document not found")
+    doc = await _get_owned_document(doc_id, db, current_user)
     return {
         "id": str(doc.id),
         "original_name": doc.original_name,
@@ -197,79 +222,65 @@ async def get_document(
         "chunk_count": doc.chunk_count,
         "status": doc.status,
         "created_at": doc.created_at.isoformat(),
-        "preview_url": f"/uploads/{doc.filename}",
+        "preview_url": f"/documents/{doc.id}/file",
     }
+
+
+@router.get("/{doc_id}/file")
+async def download_document(
+    doc_id: uuid.UUID,
+    db: AsyncSession = DbSession,
+    current_user: User = Depends(get_current_user),
+):
+    """Download the original file. Only its owner can."""
+    doc = await _get_owned_document(doc_id, db, current_user)
+    return FileResponse(_stored_file(doc), filename=doc.original_name)
 
 
 @router.delete("/{doc_id}", status_code=204)
 async def delete_document(
-    doc_id: str,
-    db: AsyncSession = Depends(get_db),
+    doc_id: uuid.UUID,
+    db: AsyncSession = DbSession,
     current_user: User = Depends(get_current_user),
 ):
     """Delete a document and its vectors."""
-    result = await db.execute(
-        select(Document).where(Document.id == doc_id, Document.user_id == current_user.id)
-    )
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(404, "Document not found")
+    doc = await _get_owned_document(doc_id, db, current_user)
 
     # Delete from Pinecone
     try:
-        await delete_document_vectors(doc_id)
+        await delete_document_vectors(str(doc.id), doc.chunk_count)
     except Exception as e:
         logger.warning(f"Could not delete Pinecone vectors: {e}")
 
     # Delete file from disk
-    file_path = Path(settings.UPLOAD_DIR) / doc.filename
-    if file_path.exists():
-        file_path.unlink()
+    (Path(settings.UPLOAD_DIR) / doc.filename).unlink(missing_ok=True)
 
     await db.delete(doc)
 
 
 @router.post("/{doc_id}/summarize")
+@limiter.limit("20/minute")
 async def summarize(
-    doc_id: str,
-    db: AsyncSession = Depends(get_db),
+    request: Request,
+    doc_id: uuid.UUID,
+    db: AsyncSession = DbSession,
     current_user: User = Depends(get_current_user),
 ):
     """Generate an AI summary of the document."""
-    result = await db.execute(
-        select(Document).where(Document.id == doc_id, Document.user_id == current_user.id)
-    )
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(404, "Document not found")
-    if doc.status != "ready":
-        raise HTTPException(400, "Document is not ready yet")
-
-    file_path = Path(settings.UPLOAD_DIR) / doc.filename
-    from services.extractor import extract_text
-    text, _ = extract_text(str(file_path), doc.file_type)
-    summary = await summarize_document(text)
+    doc = await _get_owned_document(doc_id, db, current_user)
+    summary = await summarize_document(await _read_document(doc))
     return {"summary": summary}
 
 
 @router.post("/{doc_id}/insights")
+@limiter.limit("20/minute")
 async def insights(
-    doc_id: str,
-    db: AsyncSession = Depends(get_db),
+    request: Request,
+    doc_id: uuid.UUID,
+    db: AsyncSession = DbSession,
     current_user: User = Depends(get_current_user),
 ):
     """Extract key insights from the document."""
-    result = await db.execute(
-        select(Document).where(Document.id == doc_id, Document.user_id == current_user.id)
-    )
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(404, "Document not found")
-    if doc.status != "ready":
-        raise HTTPException(400, "Document is not ready yet")
-
-    file_path = Path(settings.UPLOAD_DIR) / doc.filename
-    from services.extractor import extract_text
-    text, _ = extract_text(str(file_path), doc.file_type)
-    key_insights = await extract_key_insights(text)
+    doc = await _get_owned_document(doc_id, db, current_user)
+    key_insights = await extract_key_insights(await _read_document(doc))
     return {"insights": key_insights}

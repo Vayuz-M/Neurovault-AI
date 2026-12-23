@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 import { AuthProvider, useAuth } from './context/AuthContext'
@@ -5,11 +6,13 @@ import { ThemeProvider } from './context/ThemeContext'
 
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
-import DashboardPage from './pages/DashboardPage'
-import ChatPage from './pages/ChatPage'
-import DocumentsPage from './pages/DocumentsPage'
-import SearchPage from './pages/SearchPage'
 import Layout from './components/layout/Layout'
+
+// Loaded on demand: charts and markdown make up most of the bundle
+const DashboardPage = lazy(() => import('./pages/DashboardPage'))
+const ChatPage = lazy(() => import('./pages/ChatPage'))
+const DocumentsPage = lazy(() => import('./pages/DocumentsPage'))
+const SearchPage = lazy(() => import('./pages/SearchPage'))
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth()
@@ -35,6 +38,7 @@ export default function App() {
               duration: 4000,
             }}
           />
+          <Suspense fallback={null}>
           <Routes>
             <Route path="/login"    element={<PublicRoute><LoginPage /></PublicRoute>} />
             <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
@@ -49,6 +53,7 @@ export default function App() {
 
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </ThemeProvider>

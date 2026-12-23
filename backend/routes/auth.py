@@ -1,17 +1,15 @@
 """
 Authentication routes: register, login, me
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from pydantic import BaseModel, EmailStr
-from datetime import timedelta
+from pydantic import BaseModel, EmailStr, Field
 
-from database import get_db
+from database import DbSession
 from models import User
 from utils.auth import hash_password, verify_password, create_access_token, get_current_user
-from config import settings
 from middleware.rate_limit import limiter
 
 router = APIRouter()
@@ -21,8 +19,12 @@ router = APIRouter()
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    full_name: str
-    password: str
+    full_name: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class UpdateProfileRequest(BaseModel):
+    full_name: str = Field(min_length=1, max_length=255)
 
 
 class TokenResponse(BaseModel):
@@ -43,7 +45,7 @@ class UserOut(BaseModel):
 
 @router.post("/register", response_model=TokenResponse, status_code=201)
 @limiter.limit("10/minute")
-async def register(request: Request, body: RegisterRequest, db: AsyncSession = Depends(get_db)):
+async def register(request: Request, body: RegisterRequest, db: AsyncSession = DbSession):
     """Create a new user account."""
     result = await db.execute(select(User).where(User.email == body.email))
     if result.scalar_one_or_none():
@@ -67,7 +69,7 @@ async def register(request: Request, body: RegisterRequest, db: AsyncSession = D
 
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("20/minute")
-async def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: AsyncSession = Depends(get_db)):
+async def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: AsyncSession = DbSession):
     """Login with email + password, returns JWT."""
     result = await db.execute(select(User).where(User.email == form_data.username))
     user = result.scalar_one_or_none()
@@ -97,12 +99,11 @@ async def get_me(current_user: User = Depends(get_current_user)):
 
 @router.put("/me")
 async def update_me(
-    body: dict,
+    body: UpdateProfileRequest,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = DbSession,
 ):
     """Update current user's name."""
-    if "full_name" in body:
-        current_user.full_name = body["full_name"]
+    current_user.full_name = body.full_name
     await db.flush()
     return {"message": "Profile updated"}
