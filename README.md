@@ -35,7 +35,7 @@ Retrieval-Augmented Generation (RAG) pipeline.
 | 💬 AI Chat | ChatGPT-like streaming interface with citations |
 | 🔍 Semantic Search | Natural language search across all documents |
 | 🧠 RAG Pipeline | Chunk → Embed → Retrieve → Generate |
-| 📊 Dashboard | Usage analytics, storage, query trends |
+| 🏠 Home | Ask box, recent files and questions, weekly activity |
 | ✨ AI Actions | One-click summarization and insight extraction |
 | 🎙️ Voice Input | Speech-to-text via Web Speech API |
 | 🌙 Dark Mode | Full dark/light theme support |
@@ -75,7 +75,6 @@ Streamed answer with source citations
 - React 18 + Vite
 - Tailwind CSS
 - React Router
-- Recharts (analytics)
 - React Markdown
 
 ### Backend

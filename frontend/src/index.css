@@ -4,54 +4,73 @@
 
 @layer base {
   :root {
-    --scrollbar-thumb: #4f46e5;
-    --scrollbar-track: #f1f5f9;
+    --page: 238 245 241;
+    --card: 255 255 255;
+    --ink: 18 38 30;
+    --muted: 74 95 86;
+    --line: 207 221 213;
+    --edge: 118 141 130;
+    --main: 15 107 79;
+    --on-main: 255 255 255;
+    --soft: 219 238 228;
+    --mark: 230 242 92;
+    --on-mark: 18 38 30;
+    --bad: 176 42 32;
+    --bad-soft: 252 232 229;
+    color-scheme: light;
   }
   .dark {
-    --scrollbar-thumb: #6366f1;
-    --scrollbar-track: #1e293b;
+    --page: 14 25 20;
+    --card: 23 37 31;
+    --ink: 232 241 236;
+    --muted: 166 187 176;
+    --line: 45 65 56;
+    --edge: 112 138 125;
+    --main: 104 212 168;
+    --on-main: 9 32 23;
+    --soft: 31 58 46;
+    --bad: 255 157 145;
+    --bad-soft: 66 28 24;
+    color-scheme: dark;
   }
-  html { @apply scroll-smooth; }
-  body { @apply bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-sans transition-colors duration-200; }
-  * { @apply border-slate-200 dark:border-slate-700; }
+  html { font-size: 106.25%; }
+  body { @apply bg-page text-ink font-sans antialiased; }
+  * { @apply border-line; }
+  h1 { @apply text-3xl font-extrabold tracking-tight; text-wrap: balance; }
+  h2 { @apply text-xl font-bold; }
+  mark { @apply bg-mark text-on-mark rounded-sm px-0.5; }
+  :focus-visible { outline: 3px solid rgb(var(--main)); outline-offset: 2px; }
 }
 
 @layer components {
-  .btn-primary {
-    @apply inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-medium text-sm transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm;
-  }
-  .btn-secondary {
-    @apply inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white dark:bg-slate-800 border hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-medium text-sm transition-all duration-150;
-  }
-  .btn-ghost {
-    @apply inline-flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 text-sm transition-colors;
-  }
-  .card {
-    @apply bg-white dark:bg-slate-800 rounded-xl border shadow-sm;
-  }
-  .input {
-    @apply w-full px-3 py-2 rounded-lg border bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent text-sm transition-all;
-  }
-  .sidebar-link {
-    @apply flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors;
-  }
-  .sidebar-link.active {
-    @apply bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-400;
-  }
+  .btn { @apply inline-flex items-center justify-center gap-2 min-h-11 px-4 py-2 rounded-lg font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed; }
+  .btn-primary { @apply btn bg-main text-on-main hover:bg-main/90; }
+  .btn-secondary { @apply btn bg-card border border-edge hover:bg-soft; }
+  .btn-quiet { @apply btn px-3 text-main hover:bg-soft; }
+  .btn-icon { @apply inline-flex items-center justify-center w-11 h-11 rounded-lg text-muted hover:bg-soft hover:text-ink transition-colors flex-shrink-0; }
+  .btn-danger { @apply btn bg-bad text-card hover:bg-bad/90; }
+  .panel { @apply bg-card rounded-2xl border; }
+  .field { @apply w-full min-h-12 px-4 py-2.5 rounded-lg border border-edge bg-card text-ink placeholder:text-muted; }
+  .page { @apply max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-10; }
+  .notice { @apply rounded-lg bg-bad-soft text-bad px-4 py-3; }
 }
 
-/* Custom scrollbar */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: var(--scrollbar-track); border-radius: 3px; }
-::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
-
-/* Streaming cursor blink */
-.cursor-blink::after {
-  content: '▋';
-  animation: blink 1s step-end infinite;
-  color: #6366f1;
+/* The passage an answer came from is marked the way you would mark paper */
+.marker {
+  color: rgb(var(--on-mark));
+  background: linear-gradient(rgb(var(--mark)), rgb(var(--mark))) no-repeat 0 0 / 100% 100%;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding: 0.1em 0.2em;
 }
-@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+.marker-draw { animation: draw 0.9s 0.5s ease-out both; }
+@keyframes draw { from { background-size: 0 100%; color: rgb(var(--ink)); } }
 
-/* Prose overrides for dark mode */
-.prose-dark { @apply prose-invert; }
+.typing > :last-child::after { content: ''; display: inline-block; width: 0.5em; height: 1em; margin-left: 0.2em; vertical-align: -0.15em; background: rgb(var(--main)); animation: blink 1s step-end infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
