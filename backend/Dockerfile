@@ -3,19 +3,20 @@ FROM python:3.11-slim
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
 RUN useradd --create-home app \
-    && mkdir -p uploads hf_cache \
-    && chown -R app:app uploads hf_cache
+    && mkdir -p uploads model_cache \
+    && chown -R app:app uploads model_cache
 USER app
-ENV HF_HOME=/app/hf_cache
+ENV FASTEMBED_CACHE_PATH=/app/model_cache
+# Download the model now so the first upload is quick.
+RUN python -c "from services.embeddings import _get_model; _get_model()"
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.getenv('PORT', '8000') + '/health')"
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]

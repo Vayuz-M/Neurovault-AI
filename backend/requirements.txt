@@ -7,8 +7,7 @@ python-jose[cryptography]==3.5.0
 passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
 email-validator==2.4.0
-torch==2.16.0
-sentence-transformers==6.3.0
+fastembed==0.10.0
 pinecone-client==3.2.2
 python-docx==1.2.0
 pdfplumber==0.11.11
