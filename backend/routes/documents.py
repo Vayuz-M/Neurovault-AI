@@ -39,6 +39,7 @@ async def process_document(document_id: str, file_path: str, file_type: str, use
     Updates document status in DB.
     """
     from database import AsyncSessionLocal
+    stored_chunks = 0
     async with AsyncSessionLocal() as db:
         try:
             # Fetch document
@@ -62,14 +63,17 @@ async def process_document(document_id: str, file_path: str, file_type: str, use
             # 3. Embed
             embeddings = await get_embeddings(chunks)
 
-            # 4. Store in Pinecone
+            # 4. Store in Pinecone. Save the count first, so a partly stored
+            # document can still be removed completely.
+            doc.chunk_count = len(chunks)
+            await db.commit()
+            stored_chunks = len(chunks)
             await upsert_chunks(document_id, user_id, chunks, embeddings)
 
             # 5. Update document record
             db.add(DocumentText(document_id=doc.id, text=text))
             doc.status = "ready"
             doc.page_count = page_count
-            doc.chunk_count = len(chunks)
             await db.commit()
 
             # 6. Log usage
@@ -90,6 +94,9 @@ async def process_document(document_id: str, file_path: str, file_type: str, use
                     else "Processing failed. Please try uploading the file again."
                 )
                 await db.commit()
+            elif stored_chunks:
+                # The user deleted the document while it was being stored
+                await delete_document_vectors(document_id, stored_chunks)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -252,11 +259,12 @@ async def delete_document(
     """Delete a document and its vectors."""
     doc = await _get_owned_document(doc_id, db, current_user)
 
-    # Delete from Pinecone
+    # Vectors hold document text, so keep the document if they cannot be removed
     try:
         await delete_document_vectors(str(doc.id), doc.chunk_count)
-    except Exception as e:
-        logger.warning(f"Could not delete Pinecone vectors: {e}")
+    except Exception:
+        logger.exception(f"Could not delete vectors for document {doc.id}")
+        raise HTTPException(503, "We couldn't delete that file just now. Please try again.")
 
     # Delete file from disk
     (Path(settings.UPLOAD_DIR) / doc.filename).unlink(missing_ok=True)
