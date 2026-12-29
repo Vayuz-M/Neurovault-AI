@@ -10,24 +10,26 @@
 ![Groq](https://img.shields.io/badge/Groq-LLM-orange?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)
 
-**Upload any document. Ask any question. Get instant AI-powered answers with citations.**
+**Upload PDF, DOCX or TXT files, ask questions, and see the passages each answer came from.**
 
-[Features](#features) • [Tech Stack](#tech-stack) • [Quick Start](#quick-start) • [Screenshots](#screenshots) • [API Docs](#api-docs)
+[Live Demo](https://neurovault-vayuz.onrender.com) • [Features](#features) • [Tech Stack](#tech-stack) • [Quick Start](#quick-start) • [API](#api-documentation) • [Limitations](#limitations)
 
 </div>
 
 ---
 
-## 📌 What is NeuroVault AI?
+## What is NeuroVault AI?
 
-NeuroVault AI is a production-ready, full-stack web application that transforms 
-how users interact with their documents. Upload PDF, DOCX, or TXT files and 
-instantly chat with them using natural language — powered by a full 
-Retrieval-Augmented Generation (RAG) pipeline.
+NeuroVault AI is a full-stack web app for asking questions about your own documents.
+It finds the most relevant passages with a Retrieval-Augmented Generation (RAG)
+pipeline, streams an answer, and shows the source passages alongside it.
+
+The [live demo](https://neurovault-vayuz.onrender.com) runs on Render's free plan, so the
+first request can be slow while the API wakes up. Please don't upload confidential files.
 
 ---
 
-## ✨ Features
+## Features
 
 | Feature | Description |
 |---|---|
@@ -44,7 +46,7 @@ Retrieval-Augmented Generation (RAG) pipeline.
 
 ---
 
-## 🏗️ How It Works (RAG Pipeline)
+## How It Works (RAG Pipeline)
 ```
 User uploads document
         ↓
@@ -69,7 +71,7 @@ Streamed answer with source citations
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 ### Frontend
 - React 18 + Vite
@@ -98,7 +100,7 @@ Streamed answer with source citations
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Prerequisites
 - Python 3.11+
@@ -109,8 +111,8 @@ Streamed answer with source citations
 
 ### 1. Clone the repo
 ```bash
-git clone https://github.com/your-username/neurovault-ai.git
-cd neurovault-ai
+git clone https://github.com/Vayuz-M/Neurovault-AI.git
+cd Neurovault-AI
 ```
 
 ### 2. Backend setup
@@ -118,6 +120,7 @@ cd neurovault-ai
 cd backend
 python -m venv venv
 venv\Scripts\activate        # Windows
+source venv/bin/activate     # macOS or Linux
 pip install -r requirements.txt
 cp .env.example .env         # Fill in your API keys
 uvicorn main:app --reload --port 8000
@@ -138,7 +141,7 @@ http://localhost:5173
 
 ---
 
-## ⚙️ Environment Variables
+## Environment Variables
 
 Create `backend/.env` with:
 ```env
@@ -155,7 +158,7 @@ ALLOWED_ORIGINS=["http://localhost:5173"]
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 ```
 neurovault-ai/
 ├── frontend/                  # React + Vite app
@@ -176,7 +179,7 @@ neurovault-ai/
 
 ---
 
-## 📖 API Documentation
+## API Documentation
 
 Interactive Swagger UI available at:
 ```
@@ -201,7 +204,7 @@ Key endpoints:
 
 ---
 
-## 🐳 Docker Deployment
+## Docker Deployment
 ```bash
 cp .env.example .env   # Fill in your keys
 docker compose up --build
@@ -224,7 +227,17 @@ Free plan limits: the API sleeps when idle, uploaded files are lost when it rest
 - **Behind a reverse proxy**, set `FORWARDED_ALLOW_IPS` to its address. Otherwise all users share one rate limit.
 - **There are no database migrations.** Tables are created on first start; later model changes must be applied by hand.
 
-## 🧪 Tests
+## Limitations
+
+- Summaries and insights use only the first 12,000 characters of a document.
+- Scanned PDFs without a text layer aren't supported, because there is no OCR.
+- Uploads are processed in memory, so the backend must run as a single process.
+- There are no database migrations yet.
+- Answers come from a language model and can be wrong. Check them against the source passages.
+
+---
+
+## Tests
 
 The tests need a PostgreSQL database, given by `DATABASE_URL`. They fake Pinecone, Groq and the embedding model.
 
@@ -236,9 +249,9 @@ python -m pytest tests
 
 ---
 
-## 📄 License
+## License
 
-MIT License — free to use, modify, and distribute.
+Released under the [MIT License](LICENSE).
 
 ---
 
