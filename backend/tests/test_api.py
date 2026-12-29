@@ -148,6 +148,51 @@ def test_document_lifecycle(client, auth, fakes):
     assert client.get("/search/?q=stores", headers=auth).json() == {"results": [], "query": "stores", "total": 0}
 
 
+def boom(*args, **kwargs):
+    raise RuntimeError("pinecone is down")
+
+
+def test_document_is_kept_if_vectors_cannot_be_deleted(client, auth, fakes, monkeypatch):
+    doc_id = upload(client, auth)
+    with monkeypatch.context() as m:
+        m.setattr(fakes.index, "delete", boom)
+        res = client.delete(f"/documents/{doc_id}", headers=auth)
+    assert res.status_code == 503 and "pinecone" not in res.text
+    assert client.get(f"/documents/{doc_id}/file", headers=auth).content == TEXT
+    # Trying again works
+    assert client.delete(f"/documents/{doc_id}", headers=auth).status_code == 204
+    assert not fakes.index.vectors
+
+
+def test_partly_stored_document_can_be_deleted_completely(client, auth, fakes, monkeypatch):
+    store = fakes.index.upsert
+
+    def store_then_fail(vectors):
+        store(vectors)
+        boom()
+
+    monkeypatch.setattr(fakes.index, "upsert", store_then_fail)
+    doc_id = upload(client, auth)
+    assert client.get(f"/documents/{doc_id}", headers=auth).json()["status"] == "error"
+    assert fakes.index.vectors
+    assert client.delete(f"/documents/{doc_id}", headers=auth).status_code == 204
+    assert not fakes.index.vectors
+
+
+def test_deleting_while_processing_leaves_no_vectors(client, auth, fakes, monkeypatch):
+    store = fakes.index.upsert
+
+    def delete_then_store(vectors):
+        doc_id = vectors[0]["metadata"]["document_id"]
+        assert client.delete(f"/documents/{doc_id}", headers=auth).status_code == 204
+        store(vectors)
+
+    monkeypatch.setattr(fakes.index, "upsert", delete_then_store)
+    upload(client, auth)
+    assert client.get("/documents/", headers=auth).json() == []
+    assert not fakes.index.vectors
+
+
 def test_summary_survives_losing_the_uploaded_file(client, auth):
     doc_id = upload(client, auth, b"Long text. " * 2000)
     for path in Path(os.environ["UPLOAD_DIR"]).iterdir():
